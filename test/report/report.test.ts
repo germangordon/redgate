@@ -217,3 +217,28 @@ describe('buildReport: locale independence', () => {
     expect(report.findings.map((f) => f.file)).toEqual(['-y.test.ts', 'B.test.ts', '_x.test.ts', 'a.test.ts']);
   });
 });
+
+describe('report: excluded tests', () => {
+  const rbg: RedBeforeGreen = {
+    status: 'ran',
+    tests: [{ file: 'tests/unit/a.spec.ts', test: ['a'], base: 'failed', head: 'passed' }],
+    excluded: [
+      { file: 'tests/demo/z.spec.ts', test: ['z'] },
+      { file: 'tests/demo/b.spec.ts', test: ['b'] },
+    ],
+  };
+
+  it('keeps excluded tests sorted and only when present', () => {
+    const report = buildReport(scope(), [], rbg);
+    expect(report.redBeforeGreen.excluded).toEqual([
+      { file: 'tests/demo/b.spec.ts', test: ['b'] },
+      { file: 'tests/demo/z.spec.ts', test: ['z'] },
+    ]);
+    expect(Object.keys(buildReport(scope(), [], SKIPPED).redBeforeGreen)).toEqual(['status', 'reason', 'tests']);
+  });
+
+  it('mentions excluded tests in the text report', () => {
+    const text = toText(buildReport(scope(), [], rbg));
+    expect(text).toContain('red-before-green: ran 1 test (2 excluded by "redgate.run" in package.json)');
+  });
+});

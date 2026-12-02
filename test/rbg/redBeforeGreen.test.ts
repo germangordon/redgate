@@ -330,3 +330,103 @@ describe('runRedBeforeGreen: no supported runner', () => {
     expect(await registeredWorktrees()).toBe(1);
   });
 });
+
+describe('runRedBeforeGreen: secrets', () => {
+  it('vitest tests do not see API keys', async () => {
+    process.env.REDGATE_PROBE_API_KEY = 'must-not-leak';
+    try {
+      await repo.write('src/a.js', 'export const a = 1;\n');
+      const base = await repo.commit('base');
+      await repo.write(
+        'test/env.test.js',
+        "import { expect, test } from 'vitest';\ntest('no key', () => { expect(process.env.REDGATE_PROBE_API_KEY).toBeUndefined(); });\n",
+      );
+      const head = await repo.commit('env test');
+      const result = await rbg(base, head);
+      expect(result.redBeforeGreen.tests).toEqual([
+        { file: 'test/env.test.js', test: ['no key'], base: 'passed', head: 'passed' },
+      ]);
+    } finally {
+      delete process.env.REDGATE_PROBE_API_KEY;
+    }
+  });
+});
+
+describe('runRedBeforeGreen: Playwright Test and redgate.run', () => {
+  const PW_PKG = (run?: string[]) =>
+    `${JSON.stringify({ name: 'pw-fixture', private: true, devDependencies: { '@playwright/test': '*' }, ...(run ? { redgate: { run } } : {}) })}\n`;
+  const UNIT = "import { test, expect } from '@playwright/test';\nimport { sum } from '../../src/sum';\ntest.describe('sum', () => {\n  test('adds', () => { expect(sum(2, 3)).toBe(5); });\n});\n";
+  const DEMO = "import { test, expect } from '@playwright/test';\ntest('calls a paid API', () => { expect(process.env.OPENAI_API_KEY).toBeDefined(); });\n";
+
+  it('runs Playwright tests red on base and green on head', async () => {
+    await repo.write('package.json', PW_PKG());
+    await repo.write('src/sum.ts', 'export const sum = (a: number, b: number) => a - b;\n');
+    const base = await repo.commit('buggy');
+    await repo.write('src/sum.ts', 'export const sum = (a: number, b: number) => a + b;\n');
+    await repo.write('tests/unit/sum.spec.ts', UNIT);
+    const head = await repo.commit('fix + test');
+
+    const result = await rbg(base, head);
+
+    expect(result.findings).toEqual([]);
+    expect(result.redBeforeGreen).toEqual({
+      status: 'ran',
+      tests: [{ file: 'tests/unit/sum.spec.ts', test: ['sum', 'adds'], base: 'failed', head: 'passed' }],
+    });
+  });
+
+  it('reports a Playwright test that already passes on base', async () => {
+    await repo.write('package.json', PW_PKG());
+    await repo.write('src/sum.ts', 'export const sum = (a: number, b: number) => a + b;\n');
+    const base = await repo.commit('correct');
+    await repo.write('tests/unit/sum.spec.ts', UNIT);
+    const head = await repo.commit('useless test');
+
+    const result = await rbg(base, head);
+
+    expect(result.findings.map((f) => [f.rule, f.file, f.test])).toEqual([
+      ['test-passes-on-base', 'tests/unit/sum.spec.ts', ['sum', 'adds']],
+    ]);
+  });
+
+  it('only executes tests allowed by redgate.run and lists the excluded ones', async () => {
+    await repo.write('package.json', PW_PKG(['tests/unit/']));
+    await repo.write('src/sum.ts', 'export const sum = (a: number, b: number) => a - b;\n');
+    const base = await repo.commit('buggy');
+    await repo.write('src/sum.ts', 'export const sum = (a: number, b: number) => a + b;\n');
+    await repo.write('tests/unit/sum.spec.ts', UNIT);
+    await repo.write('tests/demo/paid.spec.ts', DEMO);
+    const head = await repo.commit('fix + tests');
+
+    const result = await rbg(base, head);
+
+    expect(result.findings).toEqual([]);
+    expect(result.redBeforeGreen).toEqual({
+      status: 'ran',
+      tests: [{ file: 'tests/unit/sum.spec.ts', test: ['sum', 'adds'], base: 'failed', head: 'passed' }],
+      excluded: [{ file: 'tests/demo/paid.spec.ts', test: ['calls a paid API'] }],
+    });
+  });
+
+  it('skips without a warning when redgate.run excludes every changed test', async () => {
+    await repo.write('package.json', PW_PKG(['tests/unit/']));
+    await repo.write('src/a.ts', 'export const a = 1;\n');
+    const base = await repo.commit('base');
+    await repo.write('tests/demo/paid.spec.ts', DEMO);
+    const head = await repo.commit('demo only');
+    const before = await ourWorktreeDirs();
+
+    const result = await rbg(base, head);
+
+    expect(result).toEqual({
+      findings: [],
+      redBeforeGreen: {
+        status: 'skipped',
+        reason: 'all 1 new or modified tests are excluded by "redgate.run" in package.json',
+        tests: [],
+        excluded: [{ file: 'tests/demo/paid.spec.ts', test: ['calls a paid API'] }],
+      },
+    });
+    expect(await ourWorktreeDirs()).toEqual(before);
+  });
+});

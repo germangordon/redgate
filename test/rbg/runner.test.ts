@@ -49,3 +49,17 @@ describe('detectRunner', () => {
     expect(await detectRunner(repo.dir, sha)).toBeUndefined();
   });
 });
+
+describe('detectRunner: Playwright Test', () => {
+  it('detects @playwright/test', async () => {
+    await repo.write('package.json', '{ "devDependencies": { "@playwright/test": "^1.49.0" } }');
+    const sha = await repo.commit('pw');
+    expect(await detectRunner(repo.dir, sha)).toBe('playwright');
+  });
+
+  it('prefers vitest when both are declared', async () => {
+    await repo.write('package.json', '{ "devDependencies": { "@playwright/test": "*", "vitest": "*" } }');
+    const sha = await repo.commit('both');
+    expect(await detectRunner(repo.dir, sha)).toBe('vitest');
+  });
+});
