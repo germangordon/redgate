@@ -183,3 +183,38 @@ describe('redgate CLI: signals', () => {
     expect(leftovers).toEqual([]);
   });
 });
+
+describe('redgate CLI: no supported runner', () => {
+  beforeEach(async () => {
+    await repo.write('package.json', '{ "name": "fixture", "private": true, "type": "module" }\n');
+  });
+
+  it('still prints the AST findings and exits by severity', async () => {
+    await repo.write('src/sum.js', 'export const sum = (a, b) => a + b;\n');
+    await repo.write('test/sum.test.js', TEST_V1);
+    const base = await repo.commit('base');
+    await repo.write('test/sum.test.js', TEST_V1.replace('toBe(5)', 'toBeDefined()'));
+    const head = await repo.commit('weaken');
+
+    const result = await redgate(repo.dir, 'check', '--base', base, '--head', head);
+
+    expect(result.code).toBe(1);
+    expect(result.stderr).toBe('');
+    expect(result.stdout).toContain('assertion-weakened');
+    expect(result.stdout).toContain('red-before-green: skipped (no supported test runner found in package.json');
+    expect(result.stdout.trimEnd().endsWith('FAIL: 1 error, 1 warning')).toBe(true);
+  });
+
+  it('exits 0 when the only problem is that tests could not be executed', async () => {
+    await repo.write('src/sum.js', 'export const sum = (a, b) => a + b;\n');
+    const base = await repo.commit('base');
+    await repo.write('test/sum.test.js', TEST_V1);
+    const head = await repo.commit('new test');
+
+    const result = await redgate(repo.dir, 'check', '--base', base, '--head', head, '--json');
+
+    expect(result.code).toBe(0);
+    const report = JSON.parse(result.stdout) as { findings: Array<{ rule: string; severity: string }> };
+    expect(report.findings).toEqual([expect.objectContaining({ rule: 'red-before-green-skipped', severity: 'warning' })]);
+  });
+});

@@ -300,3 +300,33 @@ describe('runRedBeforeGreen: review follow-ups', () => {
     expect(await registeredWorktrees()).toBe(1);
   });
 });
+
+describe('runRedBeforeGreen: no supported runner', () => {
+  it('skips with a reason and a warning instead of failing, without creating worktrees', async () => {
+    await repo.write('package.json', '{ "name": "fixture", "private": true, "type": "module" }\n');
+    await repo.write('src/sum.js', 'export const sum = (a, b) => a + b;\n');
+    const base = await repo.commit('base');
+    await repo.write('test/sum.test.js', SUM_TEST);
+    const head = await repo.commit('new test');
+    const before = await ourWorktreeDirs();
+
+    const result = await rbg(base, head);
+
+    const reason = 'no supported test runner found in package.json (supported: vitest)';
+    expect(result).toEqual({
+      findings: [
+        {
+          rule: 'red-before-green-skipped',
+          severity: 'warning',
+          file: 'package.json',
+          line: 1,
+          test: [],
+          message: `1 new or modified test was not executed: ${reason}`,
+        },
+      ],
+      redBeforeGreen: { status: 'skipped', reason, tests: [] },
+    });
+    expect(await ourWorktreeDirs()).toEqual(before);
+    expect(await registeredWorktrees()).toBe(1);
+  });
+});
