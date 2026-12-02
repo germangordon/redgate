@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { RedgateError } from '../../src/errors.js';
-import { isIncluded, readRunConfig } from '../../src/rbg/config.js';
+import { isIncluded, readRedgateConfig, readRunConfig } from '../../src/rbg/config.js';
 import { createRepo, type TestRepo } from '../helpers/repo.js';
 
 let repo: TestRepo;
@@ -60,5 +60,29 @@ describe('isIncluded', () => {
     [[], 'tests/unit/a.spec.ts', false],
   ] as const)('run=%j, %s -> %s', (run, path, expected) => {
     expect(isIncluded(run === undefined ? undefined : [...run], path)).toBe(expected);
+  });
+});
+
+describe('readRedgateConfig', () => {
+  async function full(pkg: string) {
+    await repo.write('package.json', pkg);
+    const sha = await repo.commit('pkg');
+    return readRedgateConfig(repo.dir, sha);
+  }
+
+  it('defaults to no run restriction and passOnBase "error"', async () => {
+    expect(await full('{ "name": "x" }')).toEqual({ run: undefined, passOnBase: 'error' });
+  });
+
+  it('reads passOnBase "warning" with or without run', async () => {
+    expect(await full('{ "redgate": { "passOnBase": "warning" } }')).toEqual({ run: undefined, passOnBase: 'warning' });
+    expect(await full('{ "redgate": { "run": ["tests/unit/"], "passOnBase": "error" } }')).toEqual({
+      run: ['tests/unit/'],
+      passOnBase: 'error',
+    });
+  });
+
+  it('rejects an unknown passOnBase value', async () => {
+    await expect(full('{ "redgate": { "passOnBase": "off" } }')).rejects.toThrow(/passOnBase/);
   });
 });

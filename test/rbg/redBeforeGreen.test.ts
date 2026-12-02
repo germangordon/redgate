@@ -455,3 +455,20 @@ describe('runRedBeforeGreen: messages name the runner', () => {
     ]);
   });
 });
+
+describe('runRedBeforeGreen: passOnBase config', () => {
+  it('reports passes-on-base as a warning when package.json asks for it', async () => {
+    await repo.write(
+      'package.json',
+      `${JSON.stringify({ name: 'fixture', private: true, type: 'module', devDependencies: { vitest: '*' }, redgate: { passOnBase: 'warning' } })}\n`,
+    );
+    await repo.write('src/sum.js', 'export const sum = (a, b) => a + b;\n');
+    const base = await repo.commit('existing code');
+    await repo.write('test/sum.test.js', SUM_TEST);
+    const head = await repo.commit('backfill test');
+
+    const result = await rbg(base, head);
+
+    expect(result.findings.map((f) => [f.rule, f.severity])).toEqual([['test-passes-on-base', 'warning']]);
+  });
+});
