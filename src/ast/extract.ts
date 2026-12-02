@@ -1,0 +1,234 @@
+import ts from 'typescript';
+
+export interface Assertion {
+  /** Printed first argument of expect(...). */
+  subject: string;
+  matcher: string;
+  negated: boolean;
+  /** Chain modifiers in order: 'soft' | 'poll' | 'resolves' | 'rejects'. */
+  modifiers: string[];
+  /** Printed matcher arguments. */
+  args: string[];
+  line: number;
+}
+
+export interface BareExpect {
+  subject: string;
+  line: number;
+}
+
+export interface TestModifiers {
+  skip: boolean;
+  only: boolean;
+  todo: boolean;
+}
+
+export interface ExtractedTest {
+  /** describe titles followed by the test title. */
+  name: string[];
+  line: number;
+  modifiers: TestModifiers;
+  assertions: Assertion[];
+  bareExpects: BareExpect[];
+  /** Printed callback (comments and formatting removed); '' when there is no callback. */
+  body: string;
+}
+
+type CallKind = 'test' | 'suite';
+
+interface Recognized {
+  kind: CallKind;
+  modifiers: TestModifiers;
+}
+
+const TEST_ROOTS: Record<string, Recognized> = {
+  it: { kind: 'test', modifiers: { skip: false, only: false, todo: false } },
+  test: { kind: 'test', modifiers: { skip: false, only: false, todo: false } },
+  xit: { kind: 'test', modifiers: { skip: true, only: false, todo: false } },
+  xtest: { kind: 'test', modifiers: { skip: true, only: false, todo: false } },
+  fit: { kind: 'test', modifiers: { skip: false, only: true, todo: false } },
+  describe: { kind: 'suite', modifiers: { skip: false, only: false, todo: false } },
+  suite: { kind: 'suite', modifiers: { skip: false, only: false, todo: false } },
+  xdescribe: { kind: 'suite', modifiers: { skip: true, only: false, todo: false } },
+  fdescribe: { kind: 'suite', modifiers: { skip: false, only: true, todo: false } },
+};
+
+/** Members that keep the call a test/suite. Anything else (each, extend, skipIf...) is not tracked. */
+const NEUTRAL_MEMBERS = new Set(['concurrent', 'sequential', 'fails', 'shuffle']);
+const EXPECT_STATIC_MODIFIERS = new Set(['soft', 'poll']);
+const CHAIN_MODIFIERS = new Set(['not', 'resolves', 'rejects']);
+
+const printer = ts.createPrinter({ removeComments: true });
+
+function scriptKind(fileName: string): ts.ScriptKind {
+  if (fileName.endsWith('.tsx')) return ts.ScriptKind.TSX;
+  if (fileName.endsWith('.jsx')) return ts.ScriptKind.JSX;
+  if (/\.[cm]?js$/.test(fileName)) return ts.ScriptKind.JS;
+  return ts.ScriptKind.TS;
+}
+
+function recognize(callee: ts.Expression): Recognized | undefined {
+  const members: string[] = [];
+  let current: ts.Expression = callee;
+  while (ts.isPropertyAccessExpression(current)) {
+    members.unshift(current.name.text);
+    current = current.expression;
+  }
+  if (!ts.isIdentifier(current)) return undefined;
+  const root = TEST_ROOTS[current.text];
+  if (!root) return undefined;
+  const modifiers = { ...root.modifiers };
+  for (const member of members) {
+    if (member === 'skip') modifiers.skip = true;
+    else if (member === 'only') modifiers.only = true;
+    else if (member === 'todo') modifiers.todo = true;
+    else if (!NEUTRAL_MEMBERS.has(member)) return undefined;
+  }
+  return { kind: root.kind, modifiers };
+}
+
+function isFunctionLike(node: ts.Node): node is ts.ArrowFunction | ts.FunctionExpression {
+  return ts.isArrowFunction(node) || ts.isFunctionExpression(node);
+}
+
+export function extractTests(source: string, fileName: string): ExtractedTest[] {
+  const sf = ts.createSourceFile(fileName, source, ts.ScriptTarget.Latest, true, scriptKind(fileName));
+  const print = (node: ts.Node): string => printer.printNode(ts.EmitHint.Unspecified, node, sf);
+  const lineOf = (node: ts.Node): number => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
+
+  const titleOf = (node: ts.Expression | undefined): string | undefined => {
+    if (!node) return undefined;
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
+    return print(node);
+  };
+
+  const collectAssertions = (root: ts.Node): { assertions: Assertion[]; bareExpects: BareExpect[] } => {
+    const assertions: Assertion[] = [];
+    const bareExpects: BareExpect[] = [];
+
+    const visit = (node: ts.Node): void => {
+      if (ts.isCallExpression(node)) {
+        const staticModifiers = expectCallModifiers(node.expression);
+        if (staticModifiers) {
+          analyzeChain(node, staticModifiers);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+
+    const analyzeChain = (expectCall: ts.CallExpression, staticModifiers: string[]): void => {
+      const subjectNode = expectCall.arguments[0];
+      const subject = subjectNode ? print(subjectNode) : '';
+      const members: string[] = [];
+      let current: ts.Node = expectCall;
+      while (ts.isPropertyAccessExpression(current.parent) && current.parent.expression === current) {
+        members.push(current.parent.name.text);
+        current = current.parent;
+      }
+      const parent = current.parent;
+      const isCalled = members.length > 0 && ts.isCallExpression(parent) && parent.expression === current;
+      const matcher = members[members.length - 1];
+      if (!isCalled || matcher === undefined || CHAIN_MODIFIERS.has(matcher)) {
+        bareExpects.push({ subject, line: lineOf(expectCall) });
+        return;
+      }
+      const chain = members.slice(0, -1);
+      assertions.push({
+        subject,
+        matcher,
+        negated: chain.includes('not'),
+        modifiers: [...staticModifiers, ...chain.filter((m) => m !== 'not')],
+        args: (parent as ts.CallExpression).arguments.map(print),
+        line: lineOf(expectCall),
+      });
+    };
+
+    visit(root);
+    return { assertions, bareExpects };
+  };
+
+  const tests: ExtractedTest[] = [];
+
+  const walk = (node: ts.Node, titles: string[], inherited: TestModifiers): void => {
+    if (ts.isCallExpression(node)) {
+      const recognized = recognize(node.expression);
+      if (recognized) {
+        const title = titleOf(node.arguments[0]);
+        const callback = node.arguments.slice(1).find(isFunctionLike);
+        if (title !== undefined) {
+          const modifiers: TestModifiers = {
+            skip: inherited.skip || recognized.modifiers.skip,
+            only: inherited.only || recognized.modifiers.only,
+            todo: inherited.todo || recognized.modifiers.todo,
+          };
+          const name = [...titles, title];
+          if (recognized.kind === 'suite') {
+            if (callback) walk(callback.body, name, modifiers);
+            return;
+          }
+          const { assertions, bareExpects } = callback
+            ? collectAssertions(callback.body)
+            : { assertions: [], bareExpects: [] };
+          tests.push({
+            name,
+            line: lineOf(node),
+            modifiers,
+            assertions,
+            bareExpects,
+            body: callback ? fingerprint(callback, sf) : '',
+          });
+          return;
+        }
+      }
+    }
+    ts.forEachChild(node, (child) => walk(child, titles, inherited));
+  };
+
+  walk(sf, [], { skip: false, only: false, todo: false });
+  return tests;
+}
+
+/**
+ * Formatting-independent fingerprint of a node: its leaf tokens (comments and whitespace are
+ * trivia and never appear), string literals normalized to one quote style, semicolons and
+ * trailing commas dropped. Tokens are separated by a single space.
+ */
+function fingerprint(node: ts.Node, sf: ts.SourceFile): string {
+  const tokens: string[] = [];
+  const visit = (current: ts.Node): void => {
+    const children = current.getChildren(sf);
+    if (children.length === 0) {
+      if (current.kind === ts.SyntaxKind.SemicolonToken) return;
+      if (current.kind === ts.SyntaxKind.CommaToken && isTrailing(current, sf)) return;
+      if (current.kind === ts.SyntaxKind.SyntaxList) return;
+      if (ts.isStringLiteral(current)) {
+        tokens.push(JSON.stringify(current.text));
+        return;
+      }
+      tokens.push(current.getText(sf));
+      return;
+    }
+    for (const child of children) visit(child);
+  };
+  visit(node);
+  return tokens.join(' ');
+}
+
+function isTrailing(comma: ts.Node, sf: ts.SourceFile): boolean {
+  const siblings = comma.parent.getChildren(sf);
+  return siblings[siblings.length - 1] === comma;
+}
+
+/** Returns the static modifiers when `callee` is `expect`, `expect.soft` or `expect.poll`. */
+function expectCallModifiers(callee: ts.Expression): string[] | undefined {
+  if (ts.isIdentifier(callee) && callee.text === 'expect') return [];
+  if (
+    ts.isPropertyAccessExpression(callee) &&
+    ts.isIdentifier(callee.expression) &&
+    callee.expression.text === 'expect' &&
+    EXPECT_STATIC_MODIFIERS.has(callee.name.text)
+  ) {
+    return [callee.name.text];
+  }
+  return undefined;
+}
