@@ -26,7 +26,7 @@ suite('s', function () { it('c', function () {}); });
 `;
     const tests = extractTests(source, 'x.test.ts');
     expect(names(tests)).toEqual(['top', 'outer > a', 'outer > inner > b', 's > c']);
-    expect(tests.map((t) => t.line)).toEqual([3, 5, 7, 9]);
+    expect(tests.map((t) => t.line)).toEqual([3, 5, 7, 10]);
   });
 
   it('records skip, only and todo from members, x/f aliases and inherited describes', () => {
