@@ -141,7 +141,9 @@ describe('pruneOrphanWorktrees', () => {
 
     const removed = await pruneOrphanWorktrees(repo.dir);
 
-    expect(removed).toEqual([orphan]);
+    // Another test file running redgate in parallel may sweep the dead-pid directory first,
+    // in which case git prunes the registration before we list it: both outcomes are correct.
+    expect([[], [orphan]]).toContainEqual(removed);
     expect(await exists(orphan)).toBe(false);
     expect((await registeredWorktrees()).sort()).toEqual([foreign, live, repo.dir].sort());
   });

@@ -312,7 +312,7 @@ describe('runRedBeforeGreen: no supported runner', () => {
 
     const result = await rbg(base, head);
 
-    const reason = 'no supported test runner found in package.json (supported: vitest)';
+    const reason = 'no supported test runner found in package.json (supported: vitest, playwright)';
     expect(result).toEqual({
       findings: [
         {
