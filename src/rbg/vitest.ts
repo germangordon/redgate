@@ -68,6 +68,7 @@ export interface RunVitestOptions {
   /** Repo-relative test files to run. */
   files: readonly string[];
   signal?: AbortSignal;
+  timeoutMs?: number;
 }
 
 /** Runs vitest with the JSON reporter and returns per-test outcomes. Exit code is ignored. */
@@ -80,7 +81,8 @@ export async function runVitest(options: RunVitestOptions): Promise<VitestRun> {
     throw new RedgateError('environment', 'vitest not found in node_modules/.bin; redgate only supports vitest');
   }
 
-  const outDir = await mkdtemp(join(await realpath(tmpdir()), 'redgate-report-'));
+  const timeoutMs = options.timeoutMs ?? VITEST_TIMEOUT_MS;
+  const outDir = await mkdtemp(join(await realpath(tmpdir()), `redgate-report-${process.pid}-`));
   const outFile = join(outDir, 'report.json');
   try {
     let failure: RunError | undefined;
@@ -88,14 +90,14 @@ export async function runVitest(options: RunVitestOptions): Promise<VitestRun> {
       await run(bin, ['run', '--reporter=json', `--outputFile=${outFile}`, '--passWithNoTests', ...options.files], {
         cwd: root,
         env: childEnv(),
-        timeoutMs: VITEST_TIMEOUT_MS,
+        timeoutMs,
         signal: options.signal,
       });
     } catch (error) {
       if (!(error instanceof RunError)) throw error;
       if (error.aborted) throw new RedgateError('environment', 'vitest run was aborted', { cause: error });
       if (error.timedOut) {
-        throw new RedgateError('environment', `vitest timed out after ${VITEST_TIMEOUT_MS / 1000}s`, { cause: error });
+        throw new RedgateError('environment', `vitest timed out after ${timeoutMs / 1000}s`, { cause: error });
       }
       failure = error;
     }

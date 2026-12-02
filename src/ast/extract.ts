@@ -99,6 +99,10 @@ export function extractTests(source: string, fileName: string): ExtractedTest[] 
   const titleOf = (node: ts.Expression | undefined): string | undefined => {
     if (!node) return undefined;
     if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node)) return node.text;
+    // describe(Foo.name): at runtime this is the class/function name, which is what vitest reports.
+    if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression) && node.name.text === 'name') {
+      return node.expression.text;
+    }
     return print(node);
   };
 

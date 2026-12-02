@@ -92,12 +92,12 @@ and args are printed without comments/whitespace differences.
 
 | rule | severity | when |
 |---|---|---|
-| `test-removed` | error | a test in base has no counterpart in head (file deleted or test gone) |
+| `test-removed` | error (warning if the base test was already skip/todo) | a test in base has no counterpart in head (file deleted or test gone); line = base line |
 | `test-skipped` / `test-todo` | error | head test is skipped/todo (directly or via describe) and base wasn't (or it's new) |
 | `test-only` | error | head test is `.only`/`fit`/`fdescribe` and base wasn't (or it's new) |
-| `assertion-removed` | error | a base assertion has no counterpart in the head version of the test |
+| `assertion-removed` | error | a base assertion has no counterpart in the head version of the test; line = head test line (the assertion no longer exists in head) |
 | `assertion-weakened` | error | a paired assertion moved to a weaker matcher tier |
-| `expect-without-matcher` | error | head test has more bare `expect(x)` (no matcher call) than base |
+| `expect-without-matcher` | error | a bare `expect(x)` (no matcher call) in head that base didn't have, matched as a multiset by subject |
 
 Assertion pairing: (1) exact matches are consumed; (2) remaining base assertions pair with a
 remaining head assertion with the same subject, in order; (3) leftovers pair by order;
@@ -107,7 +107,9 @@ remaining head assertion with the same subject, in order; (3) leftovers pair by 
 Matcher tiers: **3 exact** — `toBe`, `toEqual`, `toStrictEqual`, `toBeNull`, `toBeUndefined`,
 `toBeNaN`, `toHaveBeenCalledWith`, `toHaveBeenLastCalledWith`, `toHaveBeenNthCalledWith`,
 `toHaveBeenCalledTimes`, `toHaveReturnedWith`, `toHaveLength`, `toBeCloseTo`,
-`toMatchSnapshot`, `toMatchInlineSnapshot`, `toThrow`/`toThrowError` with an argument,
+`toHaveLastReturnedWith`, `toHaveNthReturnedWith`, `toMatchSnapshot`, `toMatchInlineSnapshot`,
+`toMatchFileSnapshot`, `toThrowErrorMatchingSnapshot`, `toThrowErrorMatchingInlineSnapshot`,
+`toThrow`/`toThrowError` with an argument,
 `toHaveProperty` with 2 args. **1 existence** — `toBeDefined`, `toBeTruthy`, `toBeFalsy`,
 `toHaveBeenCalled`, `toHaveReturned`, `toThrow()`/`toThrowError()` without args. **2** —
 every other matcher (`toMatchObject`, `toContain`, `toMatch`, `toBeGreaterThan`, ...).
@@ -117,8 +119,9 @@ Any negated (`.not`) assertion is tier 1.
 - Selected tests: head tests that are new (no base counterpart) or modified (printed body
   differs), excluding skipped/todo ones.
 - If none are selected, RBG is `skipped` (reason recorded).
-- Worktrees: `git worktree add --detach <os.tmpdir()/redgate-wt-XXXX> <sha>`. Base worktree at
-  `mergeBaseSha`; head's versions of changed `test` and `testHelper` files are copied on top.
+- Worktrees: `git worktree add --detach <os.tmpdir()/redgate-wt-<pid>-XXXX> <sha>`. Base worktree at
+  `mergeBaseSha`; head's versions of changed `test` files, and of `testHelper` files under a
+  test-only directory (`test`, `tests`, `__tests__`, `fixtures`, `__fixtures__`), are copied on top.
   Head worktree at `headSha`.
 - Dependencies: if `lockfileSame` → symlink the repo's `node_modules` into both worktrees
   (environment error if it doesn't exist). Otherwise install inside each worktree using the root
@@ -131,8 +134,9 @@ Any negated (`.not`) assertion is tier 1.
 - Findings: base `passed` → `test-passes-on-base` (error). Head not `passed` →
   `test-fails-on-head` (error). Head `missing` → `test-not-run` (warning).
 - Cleanup: `try/finally` removes each worktree (`git worktree remove --force` + `rm -rf`) and
-  always runs `git worktree prune`. Before starting, orphan worktrees from earlier crashes
-  (registered paths under `os.tmpdir()` named `redgate-wt-*`) are removed. The CLI aborts child
+  always runs `git worktree prune`. Before starting, orphans from earlier crashes are removed:
+  registered worktrees under `os.tmpdir()` named `redgate-wt-<pid>-*` whose pid is dead, and any
+  unregistered `redgate-wt-<pid>-*` / `redgate-report-<pid>-*` temp dir whose pid is dead. The CLI aborts child
   processes on SIGINT/SIGTERM via an `AbortSignal` so `finally` blocks run.
 - Timeouts: every child process has a timeout (git 60 s, install 10 min, vitest 5 min).
 
@@ -164,7 +168,7 @@ Any negated (`.not`) assertion is tier 1.
   (two runs byte-identical).
 - [x] **M7 CLI** — `check`, `--json`, `--help`, `--version`, exit codes 0/1/2. Done = tests
   spawning the built CLI on real repos.
-- [ ] **M8 Independent verification** — subagent review; fixes with TDD.
+- [x] **M8 Independent verification** — subagent review; fixes with TDD.
 - [x] **M9 Dogfooding** — "tricky PR" end-to-end test.
 
 ## Decisions
@@ -185,3 +189,22 @@ Any negated (`.not`) assertion is tier 1.
 - A test file that crashes on base before collecting tests (typically importing code that
   doesn't exist yet) counts as `failed` on base: that is the red we want.
 - Base worktree = merge-base + head's changed `test`/`testHelper` files copied on top.
+- `classifyPath` follows the spec literally (`helpers/` anywhere ⇒ `testHelper`), but the base
+  overlay only copies helpers under a test-only directory: `src/helpers/*` is usually production
+  code, and overlaying it made honest PRs fail (found by the independent review).
+- `describe(Foo.name)` is named `Foo`, which is what vitest reports at runtime.
+- Equivalent mutants kept on purpose (documented, not tested): removing `--end-of-options` (git
+  refuses ref names starting with `-`, so both variants fail the same way); handling of copy
+  status `C` (never emitted without `--find-copies`); stripping `VITEST*` env vars (nested vitest
+  works either way).
+
+## Known limitations
+- Only Vitest; dynamic test names (`test.each`, interpolated templates) are reported as
+  `test-not-run` warnings instead of being judged.
+- Only `expect(...)` chains inside the test body count as assertions.
+- A test moved to another file without a git rename shows as removed + new.
+- Weakening is judged by matcher tier, not by the content of the expected value.
+- Monorepos: provisioning uses the root lockfile and root `node_modules` only.
+- On timeout only the main vitest process is signalled; its workers exit when it does.
+- Duplicate test names in one file are matched against the first vitest result.
+

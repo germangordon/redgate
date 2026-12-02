@@ -10,6 +10,8 @@ import { provisionDependencies, pruneOrphanWorktrees, withWorktrees } from './wo
 export interface RedBeforeGreenOptions extends GitOptions {
   scope: DiffScope;
   changedTests: readonly ChangedTest[];
+  /** Per vitest run; defaults to 5 minutes. */
+  vitestTimeoutMs?: number;
 }
 
 export interface RedBeforeGreenResult {
@@ -27,9 +29,19 @@ function outcomeOf(run: VitestRun, file: string, name: readonly string[]): TestO
   return result.failed && result.tests.length === 0 ? 'failed' : 'missing';
 }
 
-/** Copies head's version of every changed test and test helper file into the base worktree. */
+const TEST_ONLY_DIRS = new Set(['test', 'tests', '__tests__', 'fixtures', '__fixtures__']);
+
+/**
+ * A testHelper is overlaid only when it lives under a test-only directory. `helpers/` alone is not
+ * enough: `src/helpers/*.ts` is usually production code, and overlaying it would make base pass.
+ */
+export function isOverlayable(path: string): boolean {
+  return path.split('/').slice(0, -1).some((dir) => TEST_ONLY_DIRS.has(dir));
+}
+
+/** Copies head's version of every changed test file (and test-only helper) into the base worktree. */
 async function overlayHeadTests(scope: DiffScope, baseWorktree: string, options: GitOptions): Promise<void> {
-  const files = [...scope.byCategory.test, ...scope.byCategory.testHelper];
+  const files = [...scope.byCategory.test, ...scope.byCategory.testHelper.filter((f) => isOverlayable(f.path))];
   for (const file of files) {
     const bytes = await showBlob(scope.cwd, scope.headSha, file.path, options);
     const target = join(baseWorktree, ...file.path.split('/'));
@@ -66,8 +78,9 @@ export async function runRedBeforeGreen(options: RedBeforeGreenOptions): Promise
           signal: options.signal,
         });
       }
-      const base = await runVitest({ cwd: baseWt.path, files, signal: options.signal });
-      const head = await runVitest({ cwd: headWt.path, files, signal: options.signal });
+      const run = { files, signal: options.signal, timeoutMs: options.vitestTimeoutMs };
+      const base = await runVitest({ ...run, cwd: baseWt.path });
+      const head = await runVitest({ ...run, cwd: headWt.path });
       return [base, head] as const;
     },
     gitOptions,

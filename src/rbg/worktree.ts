@@ -1,4 +1,4 @@
-import { access, mkdtemp, realpath, rm, symlink } from 'node:fs/promises';
+import { access, mkdtemp, readdir, realpath, rm, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { RedgateError } from '../errors.js';
@@ -7,6 +7,8 @@ import { describe, git, type GitOptions } from '../git/git.js';
 
 const PREFIX = 'redgate-wt-';
 const ORPHAN_PATTERN = /^redgate-wt-(\d+)-/;
+/** Every temp dir redgate creates embeds the pid of its creator. */
+const TEMP_DIR_PATTERN = /^redgate-(?:wt|report)-(\d+)-/;
 const INSTALL_TIMEOUT_MS = 10 * 60_000;
 
 export interface Worktree {
@@ -101,6 +103,13 @@ export async function pruneOrphanWorktrees(repoRoot: string): Promise<string[]> 
     if (isAlive(Number(match[1]))) continue;
     await removeWorktreeAt(repoRoot, path);
     removed.push(path);
+  }
+
+  // Leftovers no repository knows about (e.g. a SIGKILLed run whose repo was deleted since).
+  for (const name of await readdir(root)) {
+    const match = TEMP_DIR_PATTERN.exec(name);
+    if (!match?.[1] || isAlive(Number(match[1]))) continue;
+    await rm(join(root, name), { recursive: true, force: true });
   }
   return removed;
 }

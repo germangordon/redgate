@@ -86,7 +86,9 @@ function toRunError(command: string, args: readonly string[], error: unknown, si
     exitCode: typeof failure.code === 'number' ? failure.code : null,
     stdout: toText(failure.stdout),
     stderr: toText(failure.stderr) || (error instanceof Error && typeof failure.code === 'string' ? error.message : ''),
-    timedOut: !aborted && failure.killed === true && failure.signal === 'SIGTERM',
+    // `killed` is only set when Node itself killed the child: on timeout or when maxBuffer overflowed.
+    // The child may trap SIGTERM and exit with a code, so `signal` is not reliable here.
+    timedOut: !aborted && failure.killed === true && failure.code !== 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER',
     aborted,
     cause: error,
   });

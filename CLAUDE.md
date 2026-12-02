@@ -69,3 +69,11 @@ test/                    mirrors src/; test/helpers/ has the real-git repo build
   `node_modules`, gitignored in the fixture) and have no lockfile, so `lockfileSame` is true.
 - `npm ci` with a lockfile that has zero deps leaves no trace; use a local `file:` dependency
   when a test must prove that an install actually happened.
+- Timeout detection: Node sets `error.killed` when it kills a child on timeout, but vitest traps
+  SIGTERM and exits with a code, so `error.signal` is null. Use `killed` (minus the maxBuffer
+  case), never `signal === 'SIGTERM'`.
+- Every temp dir redgate creates is `redgate-(wt|report)-<pid>-XXXX`; keep the pid in new ones
+  so orphan cleanup can find them.
+- Validate regression tests by mutation: break the code on purpose, check the test goes red,
+  restore with `git checkout -- <file>`.
+
