@@ -4,6 +4,7 @@ import type { ChangedTest } from '../audit/assertions.js';
 import { showBlob, type GitOptions } from '../git/git.js';
 import type { DiffScope } from '../git/scope.js';
 import type { Finding, RbgTestResult, RedBeforeGreen, TestOutcome } from '../report/types.js';
+import { detectRunner, SUPPORTED_RUNNERS } from './runner.js';
 import { runVitest, type VitestRun } from './vitest.js';
 import { provisionDependencies, pruneOrphanWorktrees, withWorktrees } from './worktree.js';
 
@@ -61,6 +62,25 @@ export async function runRedBeforeGreen(options: RedBeforeGreenOptions): Promise
   }
 
   const gitOptions: GitOptions = { signal: options.signal };
+  const runner = await detectRunner(scope.cwd, scope.headSha, gitOptions);
+  if (runner === undefined) {
+    const reason = `no supported test runner found in package.json (supported: ${SUPPORTED_RUNNERS.join(', ')})`;
+    const n = changedTests.length;
+    const what = n === 1 ? '1 new or modified test was' : `${n} new or modified tests were`;
+    return {
+      findings: [
+        {
+          rule: 'red-before-green-skipped',
+          severity: 'warning',
+          file: 'package.json',
+          line: 1,
+          test: [],
+          message: `${what} not executed: ${reason}`,
+        },
+      ],
+      redBeforeGreen: { status: 'skipped', reason, tests: [] },
+    };
+  }
   await pruneOrphanWorktrees(scope.cwd);
   const files = [...new Set(changedTests.map((t) => t.file))].sort();
 

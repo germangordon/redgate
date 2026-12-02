@@ -35,7 +35,8 @@ interface DiffScope {
 type Rule =
   | 'assertion-removed' | 'assertion-weakened' | 'expect-without-matcher'
   | 'test-removed' | 'test-skipped' | 'test-only' | 'test-todo'
-  | 'test-passes-on-base' | 'test-fails-on-head' | 'test-not-run';
+  | 'test-passes-on-base' | 'test-fails-on-head' | 'test-not-run'
+  | 'red-before-green-skipped';
 type Severity = 'error' | 'warning';
 interface Finding {
   rule: Rule; severity: Severity;
@@ -77,7 +78,8 @@ paths, `previousPath` only present for renames/copies, 2-space indentation, trai
 - `0`: no `error` findings (warnings allowed).
 - `1`: at least one `error` finding.
 - `2`: usage error (bad flags, unknown command) or environment error (bad ref, not a git repo,
-  missing test runner, install failure, timeout).
+  a declared runner that is not installed, install failure, timeout). An *undeclared or
+  unsupported* runner is not an error: see Red-Before-Green.
 
 ## Rules of the AST audit
 A *test* is a call to `it`/`test` (also `xit`, `xtest`, `fit`, and member forms `.skip`,
@@ -118,7 +120,11 @@ Any negated (`.not`) assertion is tier 1.
 ## Red-Before-Green
 - Selected tests: head tests that are new (no base counterpart) or modified (printed body
   differs), excluding skipped/todo ones.
-- If none are selected, RBG is `skipped` (reason recorded).
+- If none are selected, RBG is `skipped` (reason recorded), with no finding.
+- The runner is detected from `dependencies`/`devDependencies` of head's root `package.json`
+  (read from the commit, not the working tree). If no supported runner is declared, RBG is
+  `skipped` and one `red-before-green-skipped` **warning** is added (file `package.json`, line 1):
+  the AST findings are still reported and the exit code depends on them. No worktree is created.
 - Worktrees: `git worktree add --detach <os.tmpdir()/redgate-wt-<pid>-XXXX> <sha>`. Base worktree at
   `mergeBaseSha`; head's versions of changed `test` files, and of `testHelper` files under a
   test-only directory (`test`, `tests`, `__tests__`, `fixtures`, `__fixtures__`), are copied on top.
@@ -198,6 +204,9 @@ Any negated (`.not`) assertion is tier 1.
   status `C` (never emitted without `--find-copies`); stripping `VITEST*` env vars (nested vitest
   works either way).
 
+- (2026-12-02, user decision) No supported runner ⇒ warning + RBG skipped instead of exit 2, so
+  the AST findings are never hidden. Found by running redgate on a real Playwright project.
+
 ## Known limitations
 - Only Vitest; dynamic test names (`test.each`, interpolated templates) are reported as
   `test-not-run` warnings instead of being judged.
@@ -207,4 +216,12 @@ Any negated (`.not`) assertion is tier 1.
 - Monorepos: provisioning uses the root lockfile and root `node_modules` only.
 - On timeout only the main vitest process is signalled; its workers exit when it does.
 - Duplicate test names in one file are matched against the first vitest result.
+
+## Roadmap after M9
+- [x] **M10 Graceful degradation** — no supported runner ⇒ `red-before-green-skipped` warning.
+- [ ] **M11 Playwright AST** — `test.describe(.skip|.only|.fixme|.serial|.parallel)`, `test.fixme`,
+  `test.fail`, `test.skip()` / `test.fixme()` called inside a test body.
+- [ ] **M12 Playwright Red-Before-Green** — `playwright test --reporter=json`, plus a way to limit
+  which tests RBG executes (tests that call paid APIs must not run twice per PR).
+- [ ] **M13 GitHub** — run redgate automatically on every PR.
 

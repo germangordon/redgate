@@ -10,7 +10,8 @@ export type Rule =
   | 'test-todo'
   | 'test-passes-on-base'
   | 'test-fails-on-head'
-  | 'test-not-run';
+  | 'test-not-run'
+  | 'red-before-green-skipped';
 
 export type Severity = 'error' | 'warning';
 
