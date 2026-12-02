@@ -84,26 +84,3 @@ contributors (human or AI) are in [`CLAUDE.md`](CLAUDE.md).
   lockfile and the root `node_modules`.
 - Red-Before-Green runs the head versions of changed test and helper files on top of base;
   changes to the Vitest config itself are not overlaid.
-
-## Usar desde otro usuario
-
-El repositorio no contiene rutas absolutas de ninguna máquina, así que funciona desde cualquier
-usuario de macOS (o cualquier cuenta de GitHub con acceso al repo privado):
-
-1. Autenticate con `gh auth login` (si es otra cuenta de GitHub, primero tiene que estar invitada
-   como colaboradora del repo).
-2. Cloná el repo:
-
-   ```sh
-   gh repo clone <usuario>/redgate ~/proyectos/redgate
-   cd ~/proyectos/redgate
-   ```
-
-3. Instalá dependencias y corré los tests:
-
-   ```sh
-   npm install
-   npm test
-   ```
-
-Para usar el comando `redgate` globalmente: `npm run build && npm link`.
