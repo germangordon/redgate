@@ -1,0 +1,29 @@
+{
+  "name": "redgate",
+  "version": "0.1.0",
+  "description": "Deterministic CLI that audits test integrity in pull requests",
+  "type": "module",
+  "bin": {
+    "redgate": "./dist/cli.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsup src/cli.ts --format esm --dts --clean"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "tsup": "^9.0.0",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "typescript": "~6.0.3"
+  }
+}

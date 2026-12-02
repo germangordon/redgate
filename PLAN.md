@@ -1,0 +1,178 @@
+# redgate — PLAN
+
+## Goal
+`redgate check --base <ref> --head <ref> [--json]` audits whether the tests of a PR still
+prove something. 100% deterministic, local, no network services (except the package manager
+when a worktree must install its own dependencies).
+
+## Pipeline
+1. **Scope** (`git/scope.ts`): resolve refs → SHAs, merge-base, `git diff --name-status -z
+   --find-renames <base>...<head>`, classify each path, compute `lockfileSame`.
+2. **AST audit** (`ast/*`, `audit/assertions.ts`): for each changed/deleted test file, parse
+   the merge-base and head versions with the TypeScript compiler API and diff tests/assertions.
+3. **Red-Before-Green** (`rbg/*`): the new or modified tests of head are run
+   (a) against base prod code (merge-base worktree + head's test/testHelper files overlaid) → must FAIL,
+   (b) against head (head worktree) → must PASS.
+4. **Report** (`report/*`) and **CLI** (`cli.ts`).
+
+## Public types
+
+```ts
+type FileCategory = 'prod' | 'test' | 'testHelper' | 'lockfile';
+type ChangeStatus = 'A' | 'M' | 'R' | 'C' | 'T';
+interface ChangedFile { path: string; status: ChangeStatus; category: FileCategory; previousPath?: string }
+interface DeletedFile { path: string; category: FileCategory }
+interface DiffScope {
+  cwd: string;                 // repo toplevel (never serialized)
+  baseRef: string; headRef: string;
+  baseSha: string; headSha: string; mergeBaseSha: string;
+  files: ChangedFile[];        // sorted by path; excludes deletions
+  deleted: DeletedFile[];      // sorted by path
+  byCategory: Record<FileCategory, ChangedFile[]>;
+  lockfileSame: boolean;
+}
+
+type Rule =
+  | 'assertion-removed' | 'assertion-weakened' | 'expect-without-matcher'
+  | 'test-removed' | 'test-skipped' | 'test-only' | 'test-todo'
+  | 'test-passes-on-base' | 'test-fails-on-head' | 'test-not-run';
+type Severity = 'error' | 'warning';
+interface Finding {
+  rule: Rule; severity: Severity;
+  file: string;               // repo-relative
+  line: number;               // 1-based; head line, or base line for removals
+  test: string[];             // describe titles ... test title (empty if file-level)
+  message: string;
+  details?: Record<string, string>;
+}
+```
+
+### JSON report (contract v1)
+```json
+{
+  "version": 1,
+  "ok": false,
+  "base": { "ref": "main", "sha": "<40 hex>" },
+  "head": { "ref": "HEAD", "sha": "<40 hex>" },
+  "mergeBase": "<40 hex>",
+  "scope": {
+    "lockfileSame": true,
+    "files": [{ "path": "src/a.ts", "status": "M", "category": "prod" }],
+    "deleted": [{ "path": "test/old.test.ts", "category": "test" }]
+  },
+  "findings": [ /* Finding, sorted */ ],
+  "redBeforeGreen": {
+    "status": "ran" | "skipped",
+    "reason": "no new or modified tests",          // only when skipped
+    "tests": [{ "file": "...", "test": ["..."], "base": "failed", "head": "passed" }]
+  },
+  "summary": { "errors": 1, "warnings": 0 }
+}
+```
+Determinism: keys emitted in a fixed order, arrays sorted (findings by file, line, rule,
+test path, message; tests by file then test path), no timestamps, no durations, no absolute
+paths, `previousPath` only present for renames/copies, 2-space indentation, trailing newline.
+
+### Exit codes
+- `0`: no `error` findings (warnings allowed).
+- `1`: at least one `error` finding.
+- `2`: usage error (bad flags, unknown command) or environment error (bad ref, not a git repo,
+  missing test runner, install failure, timeout).
+
+## Rules of the AST audit
+A *test* is a call to `it`/`test` (also `xit`, `xtest`, `fit`, and member forms `.skip`,
+`.only`, `.todo`, `.concurrent`, `.fails`) whose first arg is a string literal / no-substitution
+template. Its identity is `file + [describe titles..., title]`. `describe`/`suite`
+(and `xdescribe`/`fdescribe`) contribute titles and inherit modifiers to children.
+Renamed test files are matched with `previousPath`.
+
+An *assertion* is a call chain rooted at `expect(...)` / `expect.soft(...)` inside a test
+callback: `{ subject, matcher, negated, modifiers (resolves/rejects), args }`, where subject
+and args are printed without comments/whitespace differences.
+
+| rule | severity | when |
+|---|---|---|
+| `test-removed` | error | a test in base has no counterpart in head (file deleted or test gone) |
+| `test-skipped` / `test-todo` | error | head test is skipped/todo (directly or via describe) and base wasn't (or it's new) |
+| `test-only` | error | head test is `.only`/`fit`/`fdescribe` and base wasn't (or it's new) |
+| `assertion-removed` | error | a base assertion has no counterpart in the head version of the test |
+| `assertion-weakened` | error | a paired assertion moved to a weaker matcher tier |
+| `expect-without-matcher` | error | head test has more bare `expect(x)` (no matcher call) than base |
+
+Assertion pairing: (1) exact matches are consumed; (2) remaining base assertions pair with a
+remaining head assertion with the same subject, in order; (3) leftovers pair by order;
+(4) any base assertion still unpaired is `assertion-removed`. A pair is weakened when
+`tier(head) < tier(base)`.
+
+Matcher tiers: **3 exact** — `toBe`, `toEqual`, `toStrictEqual`, `toBeNull`, `toBeUndefined`,
+`toBeNaN`, `toHaveBeenCalledWith`, `toHaveBeenLastCalledWith`, `toHaveBeenNthCalledWith`,
+`toHaveBeenCalledTimes`, `toHaveReturnedWith`, `toHaveLength`, `toBeCloseTo`,
+`toMatchSnapshot`, `toMatchInlineSnapshot`, `toThrow`/`toThrowError` with an argument,
+`toHaveProperty` with 2 args. **1 existence** — `toBeDefined`, `toBeTruthy`, `toBeFalsy`,
+`toHaveBeenCalled`, `toHaveReturned`, `toThrow()`/`toThrowError()` without args. **2** —
+every other matcher (`toMatchObject`, `toContain`, `toMatch`, `toBeGreaterThan`, ...).
+Any negated (`.not`) assertion is tier 1.
+
+## Red-Before-Green
+- Selected tests: head tests that are new (no base counterpart) or modified (printed body
+  differs), excluding skipped/todo ones.
+- If none are selected, RBG is `skipped` (reason recorded).
+- Worktrees: `git worktree add --detach <os.tmpdir()/redgate-wt-XXXX> <sha>`. Base worktree at
+  `mergeBaseSha`; head's versions of changed `test` and `testHelper` files are copied on top.
+  Head worktree at `headSha`.
+- Dependencies: if `lockfileSame` → symlink the repo's `node_modules` into both worktrees
+  (environment error if it doesn't exist). Otherwise install inside each worktree using the root
+  lockfile: `npm ci`, `pnpm install --frozen-lockfile`, `yarn install --frozen-lockfile`.
+- Runner: `<worktree>/node_modules/.bin/vitest run --reporter=json --outputFile=<tmp> <files>`.
+  Exit code ignored; the JSON report is the source of truth. Tests are matched by
+  `ancestorTitles + title`.
+- Outcomes per test: `passed`, `failed`, `skipped`, `missing` (not in report; e.g. the file
+  failed to import → counted as failed on base).
+- Findings: base `passed` → `test-passes-on-base` (error). Head not `passed` →
+  `test-fails-on-head` (error). Head `missing` → `test-not-run` (warning).
+- Cleanup: `try/finally` removes each worktree (`git worktree remove --force` + `rm -rf`) and
+  always runs `git worktree prune`. Before starting, orphan worktrees from earlier crashes
+  (registered paths under `os.tmpdir()` named `redgate-wt-*`) are removed. The CLI aborts child
+  processes on SIGINT/SIGTERM via an `AbortSignal` so `finally` blocks run.
+- Timeouts: every child process has a timeout (git 60 s, install 10 min, vitest 5 min).
+
+## Edge cases
+- **Renames**: `R100`/`Rxx` keep `previousPath`; AST audit reads base blob from `previousPath`.
+- **Tests in new files**: no base blob → every test is new; nothing to diff, but `.only`/`.skip`
+  rules and RBG still apply.
+- **Deleted test files**: every base test is `test-removed`.
+- **Monorepos**: classification works at any depth (lockfiles in subfolders, `__tests__`
+  anywhere). Dependency provisioning only uses the root lockfile / root `node_modules`.
+- **Orphan worktrees after a crash**: pruned at the beginning of each run (see above).
+- **Timeouts**: surface as environment errors (exit 2) and still clean up.
+- **Repos without `HEAD~1`**: rev-parse fails → descriptive environment error naming the ref.
+- **Running from a subdirectory**: everything uses `git rev-parse --show-toplevel`.
+- **Unparseable test file**: the TS parser is error-tolerant; extraction works on what it parsed.
+
+## Milestones
+- [ ] **M1 bootstrap + ScopeResolver** — package/tsconfig/cli placeholder; `classifyPath`,
+  `resolveDiffScope` with tests on real repos. Done = typecheck, tests, build green.
+- [ ] **M2 AST extraction** — `ast/extract.ts`: tests, nested describes, modifiers, assertions,
+  bare expects. Done = table tests on source snippets green.
+- [ ] **M3 AST diff + audit** — `ast/diff.ts` rules + `audit/assertions.ts` over a real repo
+  (renames, deleted files, new files). Done = every rule covered by a real-repo test.
+- [ ] **M4 Worktrees** — create/cleanup/orphan pruning/node_modules provisioning, package
+  manager detection. Done = tests prove no worktree survives success, failure or a simulated crash.
+- [ ] **M5 Red-Before-Green** — vitest runner + orchestration. Done = real-repo test where a
+  good test is red→green and a useless test is reported.
+- [ ] **M6 Report** — JSON (stable) + text. Done = golden-structure tests, determinism test
+  (two runs byte-identical).
+- [ ] **M7 CLI** — `check`, `--json`, `--help`, `--version`, exit codes 0/1/2. Done = tests
+  spawning the built CLI on real repos.
+- [ ] **M8 Independent verification** — subagent review; fixes with TDD.
+- [ ] **M9 Dogfooding** — "tricky PR" end-to-end test.
+
+## Decisions
+- `typescript` is a runtime `dependency` (the CLI parses ASTs at runtime) pinned to `~6.0.3`:
+  TypeScript 7 is a native Go binary without the JS compiler API, violating rule 2.
+- The "no native binaries" rule applies to redgate's runtime dependencies; vitest/tsup
+  (mandated dev tooling) bring esbuild/rolldown prebuilt binaries but no node-gyp.
+- Diff, AST audit, `lockfileSame` and the base worktree all use the **merge-base** as "base"
+  (the same thing `git diff base...head` compares), so the three stages agree.
+- Only Vitest is supported as the test runner for Red-Before-Green.
+- Dynamic test names (`test.each`, template literals with substitutions) are not tracked.

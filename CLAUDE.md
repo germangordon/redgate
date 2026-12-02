@@ -1,0 +1,60 @@
+# redgate — project memory
+
+Deterministic CLI that audits the integrity of the tests in a PR: scope of changes,
+AST diff of assertions, and Red-Before-Green execution in git worktrees.
+See `PLAN.md` for the design, milestones and decisions.
+
+## Commands
+- `npm run typecheck` — `tsc --noEmit` over `src` and `test`
+- `npm test` — `vitest run` (integration tests create real git repos in `os.tmpdir()`)
+- `npm run build` — `tsup` bundle of `src/cli.ts` into `dist/cli.js`
+- Gate before every commit of implementation: `npm run typecheck && npm test && npm run build`
+
+## Strict rules (non-negotiable)
+1. Stack: Node.js >= 22, TypeScript `strict`, native ESM, Vitest, tsup.
+2. No runtime dependency with native binaries or node-gyp. The only runtime dependency is
+   `typescript`, pinned to `~6.0.x` because TypeScript 7 is the native Go port (platform
+   binaries, no JS compiler API). Never upgrade it to 7. Everything else: `node:*` APIs.
+   (vitest/tsup pull esbuild/rolldown binaries, but they are dev-only tools mandated by the stack.)
+3. Processes: only `execFile` promisified, via `src/exec.ts` (`run()`). Never `exec`, never
+   `shell: true`, never build command strings. Same for npm/pnpm/yarn/vitest.
+   User refs are resolved with `git rev-parse --verify --end-of-options <ref>^{commit}`.
+4. Tests: never mock `git` or `child_process`. Integration tests build real repos in
+   `os.tmpdir()` via `test/helpers/repo.ts` and delete them in `afterEach`.
+5. No `// TODO`, no truncated code, no unjustified `any`, no `@ts-ignore`.
+6. No absolute paths of this machine anywhere (code, tests, config, docs). Repo-relative only.
+   Temp repos and worktrees live in `os.tmpdir()`, never inside the repo.
+
+## Architecture
+```
+src/
+  cli.ts                 argv parsing, exit codes (0 ok, 1 violations, 2 usage/env error)
+  exec.ts                run(): the single execFile wrapper (timeouts, abort signal, buffers)
+  errors.ts              RedgateError (usage | environment) -> exit code 2
+  git/git.ts             low-level git helpers (resolveCommit, showFile, lsTree, toplevel)
+  git/scope.ts           classifyPath + resolveDiffScope (Milestone 1)
+  ast/extract.ts         parse a test file -> tests, modifiers, assertions (TS compiler API)
+  ast/diff.ts            compare base/head extractions -> findings
+  audit/assertions.ts    run the AST diff over a DiffScope (reads blobs with git show)
+  rbg/worktree.ts        worktree lifecycle, orphan cleanup, node_modules provisioning
+  rbg/vitest.ts          run vitest with the JSON reporter, parse per-test results
+  rbg/redBeforeGreen.ts  orchestrates base/head runs of new or modified tests
+  report/types.ts        public report types (JSON contract, version 1)
+  report/json.ts         stable JSON serialization (sorted, no timestamps/abs paths)
+  report/text.ts         human-readable report
+  check.ts               runCheck(): scope -> AST audit -> RBG -> Report
+test/                    mirrors src/; test/helpers/ has the real-git repo builder
+```
+
+## Conventions
+- ESM imports with explicit `.js` extensions (NodeNext). `import type` for types (verbatimModuleSyntax).
+- All paths inside reports are repo-relative with `/` separators.
+- Commits: `test(<area>): ...` for red tests, `feat(<area>): ...` for implementation,
+  `fix(<area>)`, `docs: ...`, `chore: ...`. Never force-push.
+- Git is invoked with `LC_ALL=C` and `GIT_TERMINAL_PROMPT=0` so output is stable.
+
+## Learned gotchas
+- macOS `os.tmpdir()` is a symlink (`/var` -> `/private/var`); always `fs.realpath` temp dirs
+  before comparing with paths reported by git or vitest.
+- When running vitest inside vitest, strip `VITEST*` env vars from the child env, otherwise
+  the child thinks it is a worker.
