@@ -143,7 +143,7 @@ export async function runRedBeforeGreen(options: RedBeforeGreenOptions): Promise
         ...at,
         message:
           head === 'missing'
-            ? 'test was not found in the vitest report (dynamic name or excluded by the vitest config)'
+            ? `test was not found in the ${runner} report (dynamic name or excluded by the ${runner} config)`
             : 'test was skipped at runtime on head',
       });
       continue;
