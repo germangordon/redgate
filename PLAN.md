@@ -158,7 +158,7 @@ Any negated (`.not`) assertion is tier 1.
   (renames, deleted files, new files). Done = every rule covered by a real-repo test.
 - [x] **M4 Worktrees** — create/cleanup/orphan pruning/node_modules provisioning, package
   manager detection. Done = tests prove no worktree survives success, failure or a simulated crash.
-- [ ] **M5 Red-Before-Green** — vitest runner + orchestration. Done = real-repo test where a
+- [x] **M5 Red-Before-Green** — vitest runner + orchestration. Done = real-repo test where a
   good test is red→green and a useless test is reported.
 - [ ] **M6 Report** — JSON (stable) + text. Done = golden-structure tests, determinism test
   (two runs byte-identical).
