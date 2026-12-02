@@ -160,7 +160,7 @@ Any negated (`.not`) assertion is tier 1.
   manager detection. Done = tests prove no worktree survives success, failure or a simulated crash.
 - [x] **M5 Red-Before-Green** — vitest runner + orchestration. Done = real-repo test where a
   good test is red→green and a useless test is reported.
-- [ ] **M6 Report** — JSON (stable) + text. Done = golden-structure tests, determinism test
+- [x] **M6 Report** — JSON (stable) + text. Done = golden-structure tests, determinism test
   (two runs byte-identical).
 - [ ] **M7 CLI** — `check`, `--json`, `--help`, `--version`, exit codes 0/1/2. Done = tests
   spawning the built CLI on real repos.
