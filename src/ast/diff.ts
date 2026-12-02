@@ -37,15 +37,34 @@ const EXACT = new Set([
   'toMatchFileSnapshot',
   'toThrowErrorMatchingSnapshot',
   'toThrowErrorMatchingInlineSnapshot',
+  // Playwright Test
+  'toHaveText',
+  'toHaveValue',
+  'toHaveValues',
+  'toHaveURL',
+  'toHaveTitle',
+  'toHaveCount',
+  'toHaveScreenshot',
+  'toMatchAriaSnapshot',
 ]);
 
-const EXISTENCE = new Set(['toBeDefined', 'toBeTruthy', 'toBeFalsy', 'toHaveBeenCalled', 'toHaveReturned']);
+const EXISTENCE = new Set([
+  'toBeDefined',
+  'toBeTruthy',
+  'toBeFalsy',
+  'toHaveBeenCalled',
+  'toHaveReturned',
+  // Playwright Test: only checks that an element is there
+  'toBeVisible',
+  'toBeAttached',
+  'toBeHidden',
+]);
 
 /** 3 = exact value, 2 = partial/structural, 1 = existence/truthiness. */
 export function matcherTier(matcher: string, argCount: number, negated: boolean): 1 | 2 | 3 {
   if (negated) return 1;
   if (matcher === 'toThrow' || matcher === 'toThrowError') return argCount > 0 ? 3 : 1;
-  if (matcher === 'toHaveProperty') return argCount >= 2 ? 3 : 2;
+  if (matcher === 'toHaveProperty' || matcher === 'toHaveAttribute') return argCount >= 2 ? 3 : 2;
   if (EXACT.has(matcher)) return 3;
   if (EXISTENCE.has(matcher)) return 1;
   return 2;

@@ -115,7 +115,18 @@ Matcher tiers: **3 exact** — `toBe`, `toEqual`, `toStrictEqual`, `toBeNull`, `
 `toHaveProperty` with 2 args. **1 existence** — `toBeDefined`, `toBeTruthy`, `toBeFalsy`,
 `toHaveBeenCalled`, `toHaveReturned`, `toThrow()`/`toThrowError()` without args. **2** —
 every other matcher (`toMatchObject`, `toContain`, `toMatch`, `toBeGreaterThan`, ...).
+Playwright Test adds `toHaveText`, `toHaveValue(s)`, `toHaveURL`, `toHaveTitle`, `toHaveCount`,
+`toHaveScreenshot`, `toMatchAriaSnapshot` and `toHaveAttribute` with 2 args to tier 3, and
+`toBeVisible`, `toBeAttached`, `toBeHidden` to tier 1.
 Any negated (`.not`) assertion is tier 1.
+
+Playwright Test syntax: `test.describe(...)` (and `.skip`/`.fixme`/`.only`/`.serial`/`.parallel`)
+is a suite; `test.fixme(title, fn)` is a skipped test; `test.fail` is a normal test. An
+unconditional `test.skip()` / `test.fixme()` / `test.skip(true, ...)` skips the enclosing test
+(anywhere in its body) or every test of the enclosing describe/file (as a direct statement).
+Conditional forms (`test.skip(browserName === 'webkit')`) are runtime decisions and ignored.
+A call without a callback is a test only when its title is a string literal (`it.todo('x')`);
+otherwise it is an annotation (`test.skip(cond, 'reason')`).
 
 ## Red-Before-Green
 - Selected tests: head tests that are new (no base counterpart) or modified (printed body
@@ -219,7 +230,7 @@ Any negated (`.not`) assertion is tier 1.
 
 ## Roadmap after M9
 - [x] **M10 Graceful degradation** — no supported runner ⇒ `red-before-green-skipped` warning.
-- [ ] **M11 Playwright AST** — `test.describe(.skip|.only|.fixme|.serial|.parallel)`, `test.fixme`,
+- [x] **M11 Playwright AST** — `test.describe(.skip|.only|.fixme|.serial|.parallel)`, `test.fixme`,
   `test.fail`, `test.skip()` / `test.fixme()` called inside a test body.
 - [ ] **M12 Playwright Red-Before-Green** — `playwright test --reporter=json`, plus a way to limit
   which tests RBG executes (tests that call paid APIs must not run twice per PR).
