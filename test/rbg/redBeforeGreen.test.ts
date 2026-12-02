@@ -430,3 +430,28 @@ describe('runRedBeforeGreen: Playwright Test and redgate.run', () => {
     expect(await ourWorktreeDirs()).toEqual(before);
   });
 });
+
+describe('runRedBeforeGreen: messages name the runner', () => {
+  it('a Playwright test with a dynamic name is reported as not found in the playwright report', async () => {
+    await repo.write(
+      'package.json',
+      `${JSON.stringify({ name: 'pw-fixture', private: true, devDependencies: { '@playwright/test': '*' } })}\n`,
+    );
+    await repo.write('src/a.ts', 'export const a = 1;\n');
+    const base = await repo.commit('base');
+    await repo.write(
+      'tests/unit/dyn.spec.ts',
+      "import { test, expect } from '@playwright/test';\nfor (const n of [1, 2]) {\n  test(`case ${n}`, () => { expect(n).toBeGreaterThan(0); });\n}\n",
+    );
+    const head = await repo.commit('dynamic names');
+
+    const result = await rbg(base, head);
+
+    expect(result.findings.map((f) => [f.rule, f.message])).toEqual([
+      [
+        'test-not-run',
+        'test was not found in the playwright report (dynamic name or excluded by the playwright config)',
+      ],
+    ]);
+  });
+});
