@@ -82,4 +82,7 @@ test/                    mirrors src/; test/helpers/ has the real-git repo build
 - Test processes get `testEnv()` (no API keys/tokens/secrets); installs get `childEnv()`.
 - Tests that sweep dead-pid temp dirs race with other test files running redgate in parallel:
   assert outcomes (dir gone), not which call removed it.
+- Releases are immutable tags (`v1.0.0`, `v1.1.0`, ...). Never move a tag such as `v1`: that is a
+  force-push. Consumers pin the exact version in `uses: germangordon/redgate@vX.Y.Z`.
+- In zsh, `"$ref:path"` applies a history modifier to `$ref`; write `"${ref}:path"`.
 
