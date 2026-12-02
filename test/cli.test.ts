@@ -218,3 +218,21 @@ describe('redgate CLI: no supported runner', () => {
     expect(report.findings).toEqual([expect.objectContaining({ rule: 'red-before-green-skipped', severity: 'warning' })]);
   });
 });
+
+describe('redgate CLI: Redgate-Allow', () => {
+  it('an acknowledged test removal does not fail the check', async () => {
+    await repo.write('src/sum.js', 'export const sum = (a, b) => a + b;\n');
+    await repo.write('test/sum.test.js', TEST_V1);
+    const base = await repo.commit('base');
+    await repo.remove('test/sum.test.js');
+    await repo.git('add', '-A');
+    await repo.git('commit', '-q', '-m', 'remove sum test\n\nRedgate-Allow: test-removed test/sum.test.js :: adds');
+    const head = (await repo.git('rev-parse', 'HEAD')).trim();
+
+    const result = await redgate(repo.dir, 'check', '--base', base, '--head', head);
+
+    expect(result.code).toBe(0);
+    expect(result.stdout).toContain('warning  test-removed  test/sum.test.js:3  adds');
+    expect(result.stdout).toContain('test removed (acknowledged with Redgate-Allow)');
+  });
+});
