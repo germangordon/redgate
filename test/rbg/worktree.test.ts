@@ -127,7 +127,30 @@ describe('withWorktrees', () => {
   });
 });
 
+
+/**
+ * Tests that plant dead-pid orphans use a private TMPDIR: other test files run redgate in
+ * parallel, and their orphan sweep of the shared temp dir would delete the planted directory
+ * while git is still creating it.
+ */
+function usePrivateTmpdir(): void {
+  let previous: string | undefined;
+  let privateDir = '';
+  beforeEach(async () => {
+    previous = process.env.TMPDIR;
+    privateDir = await mkdtemp(join(tmpdir(), 'redgate-private-tmp-'));
+    process.env.TMPDIR = privateDir;
+  });
+  afterEach(async () => {
+    if (previous === undefined) delete process.env.TMPDIR;
+    else process.env.TMPDIR = previous;
+    await rm(privateDir, { recursive: true, force: true });
+  });
+}
+
 describe('pruneOrphanWorktrees', () => {
+  usePrivateTmpdir();
+
   it('removes worktrees left behind by a dead redgate process and keeps live ones', async () => {
     const { first } = await twoCommits();
     const tmp = await realpath(tmpdir());
@@ -276,6 +299,8 @@ describe('createWorktree: temp directory hygiene', () => {
 });
 
 describe('pruneOrphanWorktrees: unregistered leftovers', () => {
+  usePrivateTmpdir();
+
   it('removes redgate temp dirs of dead processes even when no repository knows them', async () => {
     await twoCommits();
     const tmp = await realpath(tmpdir());
