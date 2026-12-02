@@ -214,3 +214,14 @@ describe('diffTestFile', () => {
     expect(rules(result.findings)).toEqual(['test-todo']);
   });
 });
+
+describe('diffTestFile: pairing', () => {
+  it('pairs by subject before pairing by order', () => {
+    // Pairing by order alone would compare a.toBe(1) with b.toBeDefined() and report a weakening.
+    const result = diff(
+      `test('a', () => { expect(a).toBe(1); expect(b).toBeTruthy(); });`,
+      `test('a', () => { expect(b).toBeDefined(); expect(a).toBe(2); });`,
+    );
+    expect(result.findings).toEqual([]);
+  });
+});

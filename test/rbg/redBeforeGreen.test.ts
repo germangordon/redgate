@@ -230,3 +230,73 @@ describe('runRedBeforeGreen', () => {
     expect(await registeredWorktrees()).toBe(1);
   });
 });
+
+describe('runRedBeforeGreen: review follow-ups', () => {
+  it('does not overlay production code that lives in a helpers/ directory', async () => {
+    await repo.write('src/helpers/sum.js', 'export const sum = (a, b) => a - b;\n');
+    const base = await repo.commit('buggy helper');
+    await repo.write('src/helpers/sum.js', 'export const sum = (a, b) => a + b;\n');
+    await repo.write(
+      'test/sum.test.js',
+      "import { expect, test } from 'vitest';\nimport { sum } from '../src/helpers/sum.js';\ntest('adds', () => { expect(sum(2, 3)).toBe(5); });\n",
+    );
+    const head = await repo.commit('fix + test');
+
+    const result = await rbg(base, head);
+
+    expect(result.findings).toEqual([]);
+    expect(result.redBeforeGreen.tests).toEqual([
+      { file: 'test/sum.test.js', test: ['adds'], base: 'failed', head: 'passed' },
+    ]);
+  });
+
+  it('judges tests inside describe(Identifier.name)', async () => {
+    await repo.write('src/calc.js', 'export class Calc { add(a, b) { return a + b; } }\n');
+    const base = await repo.commit('base');
+    await repo.write(
+      'test/calc.test.js',
+      "import { describe, expect, test } from 'vitest';\nimport { Calc } from '../src/calc.js';\ndescribe(Calc.name, () => {\n  test('adds', () => { expect(new Calc().add(1, 2)).toBe(3); });\n});\n",
+    );
+    const head = await repo.commit('useless test');
+
+    const result = await rbg(base, head);
+
+    expect(result.findings.map((f) => [f.rule, f.test])).toEqual([['test-passes-on-base', ['Calc', 'adds']]]);
+  });
+
+  it('reports a test skipped at runtime on head as test-not-run', async () => {
+    await repo.write('src/a.js', 'export const a = 1;\n');
+    const base = await repo.commit('base');
+    await repo.write(
+      'test/a.test.js',
+      "import { test } from 'vitest';\ntest('later', (ctx) => {\n  ctx.skip();\n});\n",
+    );
+    const head = await repo.commit('runtime skip');
+
+    const result = await rbg(base, head);
+
+    expect(result.findings.map((f) => [f.rule, f.severity, f.line])).toEqual([['test-not-run', 'warning', 2]]);
+    expect(result.redBeforeGreen.tests).toEqual([{ file: 'test/a.test.js', test: ['later'], base: 'skipped', head: 'skipped' }]);
+  });
+
+  it('turns a vitest timeout into an environment error and still cleans up', async () => {
+    await repo.write('src/a.js', 'export const a = 1;\n');
+    const base = await repo.commit('base');
+    await repo.write(
+      'test/slow.test.js',
+      "import { test } from 'vitest';\ntest('slow', async () => { await new Promise((r) => setTimeout(r, 30000)); }, 60000);\n",
+    );
+    const head = await repo.commit('slow');
+    const scope = await resolveDiffScope({ cwd: repo.dir, baseRef: base, headRef: head });
+    const audit = await auditAssertions(scope);
+
+    const error = await runRedBeforeGreen({ scope, changedTests: audit.changedTests, vitestTimeoutMs: 2000 }).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(RedgateError);
+    expect((error as RedgateError).message).toMatch(/timed out/);
+    expect(await ourWorktreeDirs()).toEqual([]);
+    expect(await registeredWorktrees()).toBe(1);
+  });
+});

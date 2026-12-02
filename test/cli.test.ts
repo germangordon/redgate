@@ -1,5 +1,5 @@
-import { execFile } from 'node:child_process';
-import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
+import { execFile, spawn } from 'node:child_process';
+import { mkdtemp, readdir, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -143,5 +143,43 @@ describe('redgate CLI', () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe('redgate CLI: signals', () => {
+  it('on SIGINT aborts, exits 2 and leaves no worktree behind', async () => {
+    await repo.write('src/a.js', 'export const a = 1;\n');
+    const base = await repo.commit('base');
+    await repo.write(
+      'test/slow.test.js',
+      "import { test } from 'vitest';\ntest('slow', async () => { await new Promise((r) => setTimeout(r, 30000)); }, 60000);\n",
+    );
+    const head = await repo.commit('slow');
+
+    const child = spawn(process.execPath, [CLI, 'check', '--base', base, '--head', head], {
+      cwd: repo.dir,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let stderr = '';
+    child.stderr.on('data', (chunk: Buffer) => {
+      stderr += chunk.toString('utf8');
+    });
+    const exited = new Promise<number | null>((resolve) => child.on('exit', (code) => resolve(code)));
+
+    // Wait until both worktrees exist, then give vitest a moment to start.
+    const deadline = Date.now() + 30_000;
+    while (Date.now() < deadline) {
+      const count = (await repo.git('worktree', 'list', '--porcelain')).match(/^worktree /gm)?.length ?? 0;
+      if (count >= 3) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+    child.kill('SIGINT');
+
+    expect(await exited).toBe(2);
+    expect(stderr).toMatch(/aborted/);
+    expect((await repo.git('worktree', 'list', '--porcelain')).match(/^worktree /gm)).toHaveLength(1);
+    const leftovers = (await readdir(tmpdir())).filter((n) => n.startsWith(`redgate-wt-${String(child.pid)}-`));
+    expect(leftovers).toEqual([]);
   });
 });

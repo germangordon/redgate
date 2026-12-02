@@ -209,3 +209,11 @@ describe('runCheck', () => {
     });
   });
 });
+
+describe('buildReport: locale independence', () => {
+  it('sorts by UTF-16 code unit, not by locale (uppercase before lowercase, - before _)', () => {
+    const files = ['a.test.ts', '_x.test.ts', 'B.test.ts', '-y.test.ts'];
+    const report = buildReport(scope(), files.map((file) => finding({ file })), SKIPPED);
+    expect(report.findings.map((f) => f.file)).toEqual(['-y.test.ts', 'B.test.ts', '_x.test.ts', 'a.test.ts']);
+  });
+});

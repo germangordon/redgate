@@ -1,5 +1,5 @@
 import { spawn } from 'node:child_process';
-import { lstat, mkdtemp, readFile, readlink, realpath, rm, stat } from 'node:fs/promises';
+import { lstat, mkdtemp, readdir, readFile, readlink, realpath, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -259,5 +259,34 @@ describe('provisionDependencies', () => {
     } finally {
       await wt.remove();
     }
+  });
+});
+
+describe('createWorktree: temp directory hygiene', () => {
+  it('removes the mkdtemp directory when git worktree add fails', async () => {
+    await twoCommits();
+    const ours = async () =>
+      (await readdir(tmpdir())).filter((name) => name.startsWith(`redgate-wt-${process.pid}-`));
+    const before = await ours();
+    await expect(createWorktree(repo.dir, 'f'.repeat(40))).rejects.toThrow(RedgateError);
+    expect(await ours()).toEqual(before);
+  });
+});
+
+describe('pruneOrphanWorktrees: unregistered leftovers', () => {
+  it('removes redgate temp dirs of dead processes even when no repository knows them', async () => {
+    await twoCommits();
+    const tmp = await realpath(tmpdir());
+    const dead = await deadPid();
+    const strayWorktree = await mkdtemp(join(tmp, `redgate-wt-${dead}-`));
+    const strayReport = await mkdtemp(join(tmp, `redgate-report-${dead}-`));
+    const liveReport = await mkdtemp(join(tmp, `redgate-report-${process.pid}-`));
+    extraDirs.push(strayWorktree, strayReport, liveReport);
+
+    await pruneOrphanWorktrees(repo.dir);
+
+    expect(await exists(strayWorktree)).toBe(false);
+    expect(await exists(strayReport)).toBe(false);
+    expect(await exists(liveReport)).toBe(true);
   });
 });
