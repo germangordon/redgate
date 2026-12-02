@@ -150,7 +150,7 @@ Any negated (`.not`) assertion is tier 1.
 - **Unparseable test file**: the TS parser is error-tolerant; extraction works on what it parsed.
 
 ## Milestones
-- [ ] **M1 bootstrap + ScopeResolver** — package/tsconfig/cli placeholder; `classifyPath`,
+- [x] **M1 bootstrap + ScopeResolver** — package/tsconfig/cli placeholder; `classifyPath`,
   `resolveDiffScope` with tests on real repos. Done = typecheck, tests, build green.
 - [ ] **M2 AST extraction** — `ast/extract.ts`: tests, nested describes, modifiers, assertions,
   bare expects. Done = table tests on source snippets green.
