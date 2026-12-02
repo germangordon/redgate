@@ -1,0 +1,232 @@
+import { readdir } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { auditAssertions } from '../../src/audit/assertions.js';
+import { RedgateError } from '../../src/errors.js';
+import { resolveDiffScope } from '../../src/git/scope.js';
+import { runRedBeforeGreen } from '../../src/rbg/redBeforeGreen.js';
+import { createRepo, type TestRepo } from '../helpers/repo.js';
+
+let repo: TestRepo;
+
+beforeEach(async () => {
+  repo = await createRepo();
+  await repo.write('.gitignore', 'node_modules\n');
+  await repo.write('package.json', '{ "name": "fixture", "private": true, "type": "module" }\n');
+  await repo.linkNodeModules();
+});
+
+afterEach(async () => {
+  await repo.cleanup();
+});
+
+async function rbg(base: string, head: string) {
+  const scope = await resolveDiffScope({ cwd: repo.dir, baseRef: base, headRef: head });
+  const audit = await auditAssertions(scope);
+  return runRedBeforeGreen({ scope, changedTests: audit.changedTests });
+}
+
+async function ourWorktreeDirs(): Promise<string[]> {
+  return (await readdir(tmpdir())).filter((name) => name.startsWith(`redgate-wt-${process.pid}-`));
+}
+
+async function registeredWorktrees(): Promise<number> {
+  return (await repo.git('worktree', 'list', '--porcelain')).split('\n').filter((l) => l.startsWith('worktree ')).length;
+}
+
+const SUM_TEST = `import { expect, test } from 'vitest';
+import { sum } from '../src/sum.js';
+test('adds', () => {
+  expect(sum(2, 3)).toBe(5);
+});
+`;
+
+describe('runRedBeforeGreen', () => {
+  it('a test that fails on base and passes on head is accepted', async () => {
+    await repo.write('src/sum.js', 'export const sum = (a, b) => a - b;\n');
+    const base = await repo.commit('buggy');
+    await repo.write('src/sum.js', 'export const sum = (a, b) => a + b;\n');
+    await repo.write('test/sum.test.js', SUM_TEST);
+    const head = await repo.commit('fix + test');
+
+    const result = await rbg(base, head);
+
+    expect(result.findings).toEqual([]);
+    expect(result.redBeforeGreen).toEqual({
+      status: 'ran',
+      tests: [{ file: 'test/sum.test.js', test: ['adds'], base: 'failed', head: 'passed' }],
+    });
+  });
+
+  it('reports a new test that already passes against base', async () => {
+    await repo.write('src/sum.js', 'export const sum = (a, b) => a + b;\n');
+    const base = await repo.commit('correct already');
+    await repo.write('src/other.js', 'export const other = 1;\n');
+    await repo.write('test/sum.test.js', SUM_TEST);
+    const head = await repo.commit('useless test');
+
+    const result = await rbg(base, head);
+
+    expect(result.findings).toEqual([
+      {
+        rule: 'test-passes-on-base',
+        severity: 'error',
+        file: 'test/sum.test.js',
+        line: 3,
+        test: ['adds'],
+        message: 'test passes against the base production code, so it does not prove the change',
+      },
+    ]);
+    expect(result.redBeforeGreen.tests).toEqual([
+      { file: 'test/sum.test.js', test: ['adds'], base: 'passed', head: 'passed' },
+    ]);
+  });
+
+  it('counts a test whose file cannot import base code as failing on base', async () => {
+    await repo.write('src/a.js', 'export const a = 1;\n');
+    const base = await repo.commit('base');
+    await repo.write('src/feature.js', 'export const feature = () => 42;\n');
+    await repo.write(
+      'src/feature.test.js',
+      "import { expect, test } from 'vitest';\nimport { feature } from './feature.js';\ntest('feature', () => { expect(feature()).toBe(42); });\n",
+    );
+    const head = await repo.commit('feature');
+
+    const result = await rbg(base, head);
+
+    expect(result.findings).toEqual([]);
+    expect(result.redBeforeGreen.tests).toEqual([
+      { file: 'src/feature.test.js', test: ['feature'], base: 'failed', head: 'passed' },
+    ]);
+  });
+
+  it('reports a new test that fails on head', async () => {
+    await repo.write('src/sum.js', 'export const sum = (a, b) => a - b;\n');
+    const base = await repo.commit('buggy');
+    await repo.write('test/sum.test.js', SUM_TEST);
+    const head = await repo.commit('test without fix');
+
+    const result = await rbg(base, head);
+
+    expect(result.findings.map((f) => [f.rule, f.severity, f.test])).toEqual([
+      ['test-fails-on-head', 'error', ['adds']],
+    ]);
+  });
+
+  it('overlays head test helpers onto the base worktree', async () => {
+    await repo.write('src/sum.js', 'export const sum = (a, b) => a + b;\n');
+    const base = await repo.commit('base');
+    await repo.write('test/helpers/numbers.js', 'export const pair = () => [2, 3];\n');
+    await repo.write(
+      'test/sum.test.js',
+      "import { expect, test } from 'vitest';\nimport { sum } from '../src/sum.js';\nimport { pair } from './helpers/numbers.js';\ntest('adds pair', () => { expect(sum(...pair())).toBe(5); });\n",
+    );
+    const head = await repo.commit('test with new helper');
+
+    const result = await rbg(base, head);
+
+    // Without the overlay the import of the helper would fail on base and hide the problem.
+    expect(result.findings.map((f) => f.rule)).toEqual(['test-passes-on-base']);
+  });
+
+  it('only judges new or modified tests, not untouched ones in the same file', async () => {
+    await repo.write('src/sum.js', 'export const sum = (a, b) => a + b;\nexport const mul = (a, b) => a + b;\n');
+    await repo.write(
+      'test/math.test.js',
+      "import { expect, test } from 'vitest';\nimport { sum } from '../src/sum.js';\ntest('sum', () => { expect(sum(1, 1)).toBe(2); });\n",
+    );
+    const base = await repo.commit('base');
+    await repo.write('src/sum.js', 'export const sum = (a, b) => a + b;\nexport const mul = (a, b) => a * b;\n');
+    await repo.write(
+      'test/math.test.js',
+      "import { expect, test } from 'vitest';\nimport { sum, mul } from '../src/sum.js';\ntest('sum', () => { expect(sum(1, 1)).toBe(2); });\ntest('mul', () => { expect(mul(2, 3)).toBe(6); });\n",
+    );
+    const head = await repo.commit('fix mul');
+
+    const result = await rbg(base, head);
+
+    expect(result.findings).toEqual([]);
+    expect(result.redBeforeGreen.tests).toEqual([
+      { file: 'test/math.test.js', test: ['mul'], base: 'failed', head: 'passed' },
+    ]);
+  });
+
+  it('matches tests nested in describe blocks', async () => {
+    await repo.write('src/sum.js', 'export const sum = (a, b) => a + b;\n');
+    const base = await repo.commit('base');
+    await repo.write(
+      'test/sum.test.js',
+      "import { describe, expect, test } from 'vitest';\nimport { sum } from '../src/sum.js';\ndescribe('sum', () => { describe('ints', () => { test('adds', () => { expect(sum(1, 2)).toBe(3); }); }); });\n",
+    );
+    const head = await repo.commit('nested');
+
+    const result = await rbg(base, head);
+
+    expect(result.redBeforeGreen.tests).toEqual([
+      { file: 'test/sum.test.js', test: ['sum', 'ints', 'adds'], base: 'passed', head: 'passed' },
+    ]);
+  });
+
+  it('is skipped when there are no new or modified tests', async () => {
+    await repo.write('src/a.js', 'export const a = 1;\n');
+    const base = await repo.commit('base');
+    await repo.write('src/a.js', 'export const a = 2;\n');
+    const head = await repo.commit('prod only');
+
+    const result = await rbg(base, head);
+
+    expect(result).toEqual({
+      findings: [],
+      redBeforeGreen: { status: 'skipped', reason: 'no new or modified tests', tests: [] },
+    });
+  });
+
+  it('leaves no worktree behind after a successful run', async () => {
+    await repo.write('src/sum.js', 'export const sum = (a, b) => a - b;\n');
+    const base = await repo.commit('buggy');
+    await repo.write('src/sum.js', 'export const sum = (a, b) => a + b;\n');
+    await repo.write('test/sum.test.js', SUM_TEST);
+    const head = await repo.commit('fix');
+
+    await rbg(base, head);
+
+    expect(await ourWorktreeDirs()).toEqual([]);
+    expect(await registeredWorktrees()).toBe(1);
+  });
+
+  it('cleans up worktrees and raises an environment error when vitest is unavailable', async () => {
+    await repo.remove('node_modules');
+    await repo.write('node_modules/.keep', '');
+    await repo.write('src/sum.js', 'export const sum = (a, b) => a - b;\n');
+    const base = await repo.commit('buggy');
+    await repo.write('test/sum.test.js', SUM_TEST);
+    const head = await repo.commit('test');
+
+    const error = await rbg(base, head).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(RedgateError);
+    expect((error as RedgateError).message).toMatch(/vitest/);
+    expect(await ourWorktreeDirs()).toEqual([]);
+    expect(await registeredWorktrees()).toBe(1);
+  });
+
+  it('cleans up worktrees when aborted', async () => {
+    await repo.write('src/sum.js', 'export const sum = (a, b) => a - b;\n');
+    const base = await repo.commit('buggy');
+    await repo.write('test/slow.test.js', "import { test } from 'vitest';\ntest('slow', async () => { await new Promise((r) => setTimeout(r, 20000)); });\n");
+    const head = await repo.commit('slow');
+    const scope = await resolveDiffScope({ cwd: repo.dir, baseRef: base, headRef: head });
+    const audit = await auditAssertions(scope);
+    const controller = new AbortController();
+    setTimeout(() => controller.abort(), 1500);
+
+    const error = await runRedBeforeGreen({ scope, changedTests: audit.changedTests, signal: controller.signal }).catch(
+      (e: unknown) => e,
+    );
+
+    expect(error).toBeInstanceOf(RedgateError);
+    expect((error as RedgateError).message).toMatch(/aborted/);
+    expect(await ourWorktreeDirs()).toEqual([]);
+    expect(await registeredWorktrees()).toBe(1);
+  });
+});
