@@ -48,9 +48,32 @@ red-before-green: ran 2 tests
 FAIL: 3 errors, 0 warnings
 ```
 
+## Configuration (optional)
+
+In the audited project's `package.json` (read from the head commit):
+
+```json
+{
+  "redgate": {
+    "run": ["tests/unit/"],
+    "passOnBase": "warning"
+  }
+}
+```
+
+- `run`: files or folders whose new/modified tests Red-Before-Green may execute. Others are listed
+  as excluded and never run, which is how tests that call paid APIs stay out of the audit.
+- `passOnBase`: `"error"` (default) or `"warning"` for a new test that already passes on base;
+  `"warning"` suits projects that add tests for code that already existed.
+
+Tests are always executed **without credentials**: environment variables that look like API keys,
+auth/access tokens or secrets are removed from the test processes.
+
 ## Requirements of the audited repository
 
-- Tests run with **Vitest** (`node_modules/.bin/vitest`).
+- Tests run with **Vitest** or **Playwright Test**, declared in `package.json` (Vitest is preferred
+  when both are). Without a supported runner the AST findings are still reported and
+  Red-Before-Green is skipped with a warning.
 - If lockfiles are identical between base and head, redgate reuses the repository's
   `node_modules` (install dependencies before running). Otherwise it installs inside each
   worktree with the package manager of the root lockfile (`npm ci`, `pnpm install
@@ -72,7 +95,7 @@ contributors (human or AI) are in [`CLAUDE.md`](CLAUDE.md).
 
 ## Known limitations
 
-- Only Vitest is supported for Red-Before-Green.
+- Only Vitest and Playwright Test are supported for Red-Before-Green (no Jest).
 - Tests with dynamic names (`test.each`, template literals with substitutions) are not tracked;
   tests excluded by the Vitest config are reported as `test-not-run` warnings.
 - Assertions are recognized only for `expect(...)` chains written inside the test body

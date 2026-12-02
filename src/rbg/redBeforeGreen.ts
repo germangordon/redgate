@@ -4,7 +4,7 @@ import type { ChangedTest } from '../audit/assertions.js';
 import { showBlob, type GitOptions } from '../git/git.js';
 import type { DiffScope } from '../git/scope.js';
 import type { ExcludedTest, Finding, RbgTestResult, RedBeforeGreen, TestOutcome } from '../report/types.js';
-import { isIncluded, readRunConfig } from './config.js';
+import { isIncluded, readRedgateConfig } from './config.js';
 import { runPlaywright } from './playwright.js';
 import type { TestRun } from './results.js';
 import { detectRunner, SUPPORTED_RUNNERS } from './runner.js';
@@ -84,7 +84,8 @@ export async function runRedBeforeGreen(options: RedBeforeGreenOptions): Promise
       redBeforeGreen: { status: 'skipped', reason, tests: [] },
     };
   }
-  const runConfig = await readRunConfig(scope.cwd, scope.headSha, gitOptions);
+  const config = await readRedgateConfig(scope.cwd, scope.headSha, gitOptions);
+  const runConfig = config.run;
   const selected = changedTests.filter((t) => isIncluded(runConfig, t.file));
   const excluded: ExcludedTest[] = changedTests
     .filter((t) => !isIncluded(runConfig, t.file))
@@ -154,7 +155,7 @@ export async function runRedBeforeGreen(options: RedBeforeGreenOptions): Promise
     if (base === 'passed') {
       findings.push({
         rule: 'test-passes-on-base',
-        severity: 'error',
+        severity: config.passOnBase,
         ...at,
         message: 'test passes against the base production code, so it does not prove the change',
       });

@@ -155,6 +155,9 @@ otherwise it is an annotation (`test.skip(cond, 'reason')`).
   modified tests are executed; the others are listed in `redBeforeGreen.excluded` (present only
   when non-empty, sorted). If every changed test is excluded, RBG is `skipped` with no warning.
   Invalid config ⇒ environment error (exit 2).
+- `redgate.passOnBase` (`"error"` default, or `"warning"`) sets the severity of
+  `test-passes-on-base`, for projects that add tests for pre-existing code. Unknown keys in
+  `redgate` are rejected. (2026-12-02, user decision: configurable, error by default.)
 - Tests run **without credentials**: env vars whose name matches `API_?KEY|AUTH_TOKEN|ACCESS_TOKEN|SECRET`
   are removed from the test processes (not from installs), so an audit can never spend money.
   Exit code ignored; the JSON report is the source of truth. Tests are matched by
