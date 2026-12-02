@@ -162,7 +162,7 @@ Any negated (`.not`) assertion is tier 1.
   good test is red→green and a useless test is reported.
 - [x] **M6 Report** — JSON (stable) + text. Done = golden-structure tests, determinism test
   (two runs byte-identical).
-- [ ] **M7 CLI** — `check`, `--json`, `--help`, `--version`, exit codes 0/1/2. Done = tests
+- [x] **M7 CLI** — `check`, `--json`, `--help`, `--version`, exit codes 0/1/2. Done = tests
   spawning the built CLI on real repos.
 - [ ] **M8 Independent verification** — subagent review; fixes with TDD.
 - [ ] **M9 Dogfooding** — "tricky PR" end-to-end test.
@@ -176,3 +176,12 @@ Any negated (`.not`) assertion is tier 1.
   (the same thing `git diff base...head` compares), so the three stages agree.
 - Only Vitest is supported as the test runner for Red-Before-Green.
 - Dynamic test names (`test.each`, template literals with substitutions) are not tracked.
+- `--base`/`--head` are optional and default to `HEAD~1`/`HEAD` (the defaults of
+  `resolveDiffScope`). This only widens the contract: every documented invocation still works.
+- Usage and environment errors go to stderr only; stdout stays empty (also with `--json`), so
+  `redgate check --json > report.json` never writes a partial report.
+- `test-passes-on-base`, `test-fails-on-head` are errors; `test-not-run` (dynamic names, excluded
+  by the vitest config, or skipped at runtime) is a warning, because redgate cannot judge it.
+- A test file that crashes on base before collecting tests (typically importing code that
+  doesn't exist yet) counts as `failed` on base: that is the red we want.
+- Base worktree = merge-base + head's changed `test`/`testHelper` files copied on top.

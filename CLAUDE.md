@@ -63,3 +63,9 @@ test/                    mirrors src/; test/helpers/ has the real-git repo build
   parent's `VITEST*` env vars; redgate strips them anyway for isolation.
 - Worktrees live in `os.tmpdir()/redgate-wt-<pid>-XXXX`; orphan cleanup only removes those
   whose pid is no longer alive, so concurrent runs never delete each other's worktrees.
+- `test/cli.test.ts` builds `dist/cli.js` with tsup in `beforeAll` and spawns it with
+  `process.execPath`, so CLI tests always exercise the real bundle.
+- Integration fixtures that need vitest call `repo.linkNodeModules()` (symlink to redgate's own
+  `node_modules`, gitignored in the fixture) and have no lockfile, so `lockfileSame` is true.
+- `npm ci` with a lockfile that has zero deps leaves no trace; use a local `file:` dependency
+  when a test must prove that an install actually happened.
