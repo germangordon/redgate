@@ -31,7 +31,7 @@ let repo: TestRepo;
 beforeEach(async () => {
   repo = await createRepo();
   await repo.write('.gitignore', 'node_modules\n');
-  await repo.write('package.json', '{ "name": "fixture", "private": true, "type": "module" }\n');
+  await repo.write('package.json', '{ "name": "fixture", "private": true, "type": "module", "devDependencies": { "vitest": "*" } }\n');
   await repo.linkNodeModules();
 });
 

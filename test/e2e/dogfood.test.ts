@@ -43,7 +43,7 @@ let base: string;
 beforeEach(async () => {
   repo = await createRepo();
   await repo.write('.gitignore', 'node_modules\n');
-  await repo.write('package.json', '{ "name": "shop", "private": true, "type": "module" }\n');
+  await repo.write('package.json', '{ "name": "shop", "private": true, "type": "module", "devDependencies": { "vitest": "*" } }\n');
   await repo.linkNodeModules();
   await repo.write('src/price.js', PRICE_V1);
   await repo.write('test/price.test.js', PRICE_TEST('expect(applyDiscount(200, 10)).toBe(180);'));
