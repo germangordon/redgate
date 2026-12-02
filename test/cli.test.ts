@@ -3,7 +3,7 @@ import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { createRepo, REDGATE_ROOT, type TestRepo } from './helpers/repo.js';
 
 const execFileAsync = promisify(execFile);
@@ -25,11 +25,6 @@ async function redgate(cwd: string, ...args: string[]): Promise<CliResult> {
   }
 }
 
-beforeAll(async () => {
-  await execFileAsync(join(REDGATE_ROOT, 'node_modules', '.bin', 'tsup'), ['src/cli.ts', '--format', 'esm', '--clean'], {
-    cwd: REDGATE_ROOT,
-  });
-}, 120_000);
 
 let repo: TestRepo;
 
