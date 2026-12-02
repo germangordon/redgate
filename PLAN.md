@@ -156,7 +156,7 @@ Any negated (`.not`) assertion is tier 1.
   bare expects. Done = table tests on source snippets green.
 - [x] **M3 AST diff + audit** — `ast/diff.ts` rules + `audit/assertions.ts` over a real repo
   (renames, deleted files, new files). Done = every rule covered by a real-repo test.
-- [ ] **M4 Worktrees** — create/cleanup/orphan pruning/node_modules provisioning, package
+- [x] **M4 Worktrees** — create/cleanup/orphan pruning/node_modules provisioning, package
   manager detection. Done = tests prove no worktree survives success, failure or a simulated crash.
 - [ ] **M5 Red-Before-Green** — vitest runner + orchestration. Done = real-repo test where a
   good test is red→green and a useless test is reported.
