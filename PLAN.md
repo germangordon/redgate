@@ -234,6 +234,13 @@ otherwise it is an annotation (`test.skip(cond, 'reason')`).
 - (2026-12-02, user decision) No supported runner ⇒ warning + RBG skipped instead of exit 2, so
   the AST findings are never hidden. Found by running redgate on a real Playwright project.
 
+- `Redgate-Allow: <rule> <file> [:: <describe> > <test>]` lines in the messages of the commits in
+  `merge-base..head` turn matching errors into warnings (`details.acknowledged = "true"`, message
+  suffix). Found necessary on the user's own 2.2.0 release, where a test was removed together with
+  the prompt section it covered. Paths with spaces cannot be acknowledged.
+- Releases are immutable tags (`v1.0.0`, `v1.1.0`, ...); the `v1` tag is never moved (that would
+  need a force-push), so consumers pin an exact version.
+
 ## Known limitations
 - Vitest and Playwright Test only (no Jest); dynamic test names (`test.each`, interpolated templates) are reported as
   `test-not-run` warnings instead of being judged.

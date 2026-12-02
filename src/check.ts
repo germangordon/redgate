@@ -1,4 +1,5 @@
 import { auditAssertions } from './audit/assertions.js';
+import { applyAcknowledgements, readAcknowledgements } from './git/acks.js';
 import { resolveDiffScope } from './git/scope.js';
 import { runRedBeforeGreen } from './rbg/redBeforeGreen.js';
 import { buildReport } from './report/build.js';
@@ -16,5 +17,7 @@ export async function runCheck(options: CheckOptions): Promise<Report> {
   const scope = await resolveDiffScope(options);
   const audit = await auditAssertions(scope, { signal: options.signal });
   const rbg = await runRedBeforeGreen({ scope, changedTests: audit.changedTests, signal: options.signal });
-  return buildReport(scope, [...audit.findings, ...rbg.findings], rbg.redBeforeGreen);
+  const acks = await readAcknowledgements(scope.cwd, scope.mergeBaseSha, scope.headSha, { signal: options.signal });
+  const findings = applyAcknowledgements([...audit.findings, ...rbg.findings], acks);
+  return buildReport(scope, findings, rbg.redBeforeGreen);
 }

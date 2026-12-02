@@ -1,6 +1,6 @@
 {
   "name": "redgate",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Deterministic CLI that audits test integrity in pull requests",
   "type": "module",
   "bin": {

@@ -70,12 +70,29 @@ jobs:
           node-version: 22        # redgate needs Node.js >= 22
           cache: npm
       - run: npm ci               # Red-Before-Green reuses these node_modules
-      - uses: germangordon/redgate@v1
+      - uses: germangordon/redgate@v1.1.0
 ```
 
 The report is printed in the job log and in the job summary; the step fails when redgate finds
 violations (exit 1) or cannot run (exit 2). Inputs: `base`, `head` (default to the pull request's
 SHAs) and `working-directory`. No secrets are needed, and tests never receive credentials.
+
+## Acknowledging intentional changes
+
+Sometimes a finding is on purpose: a test removed together with the feature it covered, or a
+test that documents behavior that already existed. Declare it in the message of any commit of
+the pull request:
+
+```text
+Remove the triage section from the prompt
+
+Redgate-Allow: test-removed tests/unit/prompts.spec.ts :: SHARED_SYSTEM_PROMPT > contains triage heuristics
+Redgate-Allow: test-passes-on-base tests/unit/prompts.spec.ts
+```
+
+`Redgate-Allow: <rule> <file> [:: <describe> > <test>]`. Without `::` it covers every finding of
+that rule in the file. The finding stays in the report as a warning marked "acknowledged", so the
+decision is visible in review and kept in git history.
 
 ## Configuration (optional)
 

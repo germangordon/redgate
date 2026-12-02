@@ -1,17 +1,20 @@
 import type { ChangeStatus, FileCategory } from '../git/scope.js';
 
-export type Rule =
-  | 'assertion-removed'
-  | 'assertion-weakened'
-  | 'expect-without-matcher'
-  | 'test-removed'
-  | 'test-skipped'
-  | 'test-only'
-  | 'test-todo'
-  | 'test-passes-on-base'
-  | 'test-fails-on-head'
-  | 'test-not-run'
-  | 'red-before-green-skipped';
+export const RULES = [
+  'assertion-removed',
+  'assertion-weakened',
+  'expect-without-matcher',
+  'test-removed',
+  'test-skipped',
+  'test-only',
+  'test-todo',
+  'test-passes-on-base',
+  'test-fails-on-head',
+  'test-not-run',
+  'red-before-green-skipped',
+] as const;
+
+export type Rule = (typeof RULES)[number];
 
 export type Severity = 'error' | 'warning';
 
