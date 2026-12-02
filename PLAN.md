@@ -165,7 +165,7 @@ Any negated (`.not`) assertion is tier 1.
 - [x] **M7 CLI** — `check`, `--json`, `--help`, `--version`, exit codes 0/1/2. Done = tests
   spawning the built CLI on real repos.
 - [ ] **M8 Independent verification** — subagent review; fixes with TDD.
-- [ ] **M9 Dogfooding** — "tricky PR" end-to-end test.
+- [x] **M9 Dogfooding** — "tricky PR" end-to-end test.
 
 ## Decisions
 - `typescript` is a runtime `dependency` (the CLI parses ASTs at runtime) pinned to `~6.0.3`:
