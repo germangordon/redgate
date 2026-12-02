@@ -154,7 +154,7 @@ Any negated (`.not`) assertion is tier 1.
   `resolveDiffScope` with tests on real repos. Done = typecheck, tests, build green.
 - [x] **M2 AST extraction** — `ast/extract.ts`: tests, nested describes, modifiers, assertions,
   bare expects. Done = table tests on source snippets green.
-- [ ] **M3 AST diff + audit** — `ast/diff.ts` rules + `audit/assertions.ts` over a real repo
+- [x] **M3 AST diff + audit** — `ast/diff.ts` rules + `audit/assertions.ts` over a real repo
   (renames, deleted files, new files). Done = every rule covered by a real-repo test.
 - [ ] **M4 Worktrees** — create/cleanup/orphan pruning/node_modules provisioning, package
   manager detection. Done = tests prove no worktree survives success, failure or a simulated crash.
