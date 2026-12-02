@@ -65,7 +65,8 @@ interface Finding {
   "redBeforeGreen": {
     "status": "ran" | "skipped",
     "reason": "no new or modified tests",          // only when skipped
-    "tests": [{ "file": "...", "test": ["..."], "base": "failed", "head": "passed" }]
+    "tests": [{ "file": "...", "test": ["..."], "base": "failed", "head": "passed" }],
+    "excluded": [{ "file": "...", "test": ["..."] }]  // only when non-empty
   },
   "summary": { "errors": 1, "warnings": 0 }
 }
@@ -143,7 +144,19 @@ otherwise it is an annotation (`test.skip(cond, 'reason')`).
 - Dependencies: if `lockfileSame` → symlink the repo's `node_modules` into both worktrees
   (environment error if it doesn't exist). Otherwise install inside each worktree using the root
   lockfile: `npm ci`, `pnpm install --frozen-lockfile`, `yarn install --frozen-lockfile`.
-- Runner: `<worktree>/node_modules/.bin/vitest run --reporter=json --outputFile=<tmp> <files>`.
+- Runner (from head's package.json; vitest preferred when both are declared):
+  - Vitest: `<worktree>/node_modules/.bin/vitest run --reporter=json --outputFile=<tmp> <files>`.
+  - Playwright Test: `<worktree>/node_modules/.bin/playwright test --reporter=json <file-regex>`
+    with `PLAYWRIGHT_JSON_OUTPUT_NAME=<tmp>`, **one file per invocation** (a file that fails to load
+    aborts a whole Playwright run and is only reported in `errors[]`; isolated, it counts as
+    `failed` for that file). Spec paths are relative to `config.rootDir`. A spec that runs in several
+    projects is `failed` if any project is `unexpected`, `skipped` if all are skipped, else `passed`.
+- `redgate.run` in head's package.json (array of repo-relative files/folders) limits which new or
+  modified tests are executed; the others are listed in `redBeforeGreen.excluded` (present only
+  when non-empty, sorted). If every changed test is excluded, RBG is `skipped` with no warning.
+  Invalid config ⇒ environment error (exit 2).
+- Tests run **without credentials**: env vars whose name matches `API_?KEY|AUTH_TOKEN|ACCESS_TOKEN|SECRET`
+  are removed from the test processes (not from installs), so an audit can never spend money.
   Exit code ignored; the JSON report is the source of truth. Tests are matched by
   `ancestorTitles + title`.
 - Outcomes per test: `passed`, `failed`, `skipped`, `missing` (not in report; e.g. the file
@@ -219,20 +232,23 @@ otherwise it is an annotation (`test.skip(cond, 'reason')`).
   the AST findings are never hidden. Found by running redgate on a real Playwright project.
 
 ## Known limitations
-- Only Vitest; dynamic test names (`test.each`, interpolated templates) are reported as
+- Vitest and Playwright Test only (no Jest); dynamic test names (`test.each`, interpolated templates) are reported as
   `test-not-run` warnings instead of being judged.
 - Only `expect(...)` chains inside the test body count as assertions.
 - A test moved to another file without a git rename shows as removed + new.
 - Weakening is judged by matcher tier, not by the content of the expected value.
 - Monorepos: provisioning uses the root lockfile and root `node_modules` only.
 - On timeout only the main vitest process is signalled; its workers exit when it does.
-- Duplicate test names in one file are matched against the first vitest result.
+- Duplicate test names in one file are matched against the first runner result.
+- A project that depends on itself (`"name": "file:."`) resolves that import to the main checkout,
+  not to the worktree, so tests importing the package by name don't see base code.
+- `.env` files committed to the repository are not removed from worktrees: only env vars are
+  scrubbed.
 
 ## Roadmap after M9
 - [x] **M10 Graceful degradation** — no supported runner ⇒ `red-before-green-skipped` warning.
 - [x] **M11 Playwright AST** — `test.describe(.skip|.only|.fixme|.serial|.parallel)`, `test.fixme`,
   `test.fail`, `test.skip()` / `test.fixme()` called inside a test body.
-- [ ] **M12 Playwright Red-Before-Green** — `playwright test --reporter=json`, plus a way to limit
+- [x] **M12 Playwright Red-Before-Green** — `playwright test --reporter=json`, plus a way to limit
   which tests RBG executes (tests that call paid APIs must not run twice per PR).
 - [ ] **M13 GitHub** — run redgate automatically on every PR.
-

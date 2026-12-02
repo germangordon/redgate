@@ -47,10 +47,15 @@ function normalizeTest(t: RbgTestResult): RbgTestResult {
 }
 
 function normalizeRbg(rbg: RedBeforeGreen): RedBeforeGreen {
-  const tests = rbg.tests
-    .map(normalizeTest)
-    .sort((a, b) => compareStrings(a.file, b.file) || compareNames(a.test, b.test));
-  return rbg.status === 'ran' ? { status: 'ran', tests } : { status: 'skipped', reason: rbg.reason, tests };
+  const byFileAndName = (a: { file: string; test: string[] }, b: { file: string; test: string[] }): number =>
+    compareStrings(a.file, b.file) || compareNames(a.test, b.test);
+  const tests = rbg.tests.map(normalizeTest).sort(byFileAndName);
+  const out: RedBeforeGreen =
+    rbg.status === 'ran' ? { status: 'ran', tests } : { status: 'skipped', reason: rbg.reason, tests };
+  if (rbg.excluded && rbg.excluded.length > 0) {
+    out.excluded = rbg.excluded.map((e) => ({ file: e.file, test: [...e.test] })).sort(byFileAndName);
+  }
+  return out;
 }
 
 /** Assembles the public report with a fixed key order and deterministic array order. */

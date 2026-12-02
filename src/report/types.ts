@@ -37,9 +37,16 @@ export interface RbgTestResult {
   head: TestOutcome;
 }
 
+/** A new or modified test that `redgate.run` in package.json did not allow to execute. */
+export interface ExcludedTest {
+  file: string;
+  test: string[];
+}
+
+/** `excluded` is only present when non-empty. */
 export type RedBeforeGreen =
-  | { status: 'ran'; tests: RbgTestResult[] }
-  | { status: 'skipped'; reason: string; tests: RbgTestResult[] };
+  | { status: 'ran'; tests: RbgTestResult[]; excluded?: ExcludedTest[] }
+  | { status: 'skipped'; reason: string; tests: RbgTestResult[]; excluded?: ExcludedTest[] };
 
 export interface ReportFile {
   path: string;

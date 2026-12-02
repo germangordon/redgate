@@ -1,8 +1,11 @@
 import { readBlobText, type GitOptions } from '../git/git.js';
 
-export type Runner = 'vitest';
+export type Runner = 'vitest' | 'playwright';
 
-export const SUPPORTED_RUNNERS: readonly Runner[] = ['vitest'];
+/** In order of preference when several are declared. */
+export const SUPPORTED_RUNNERS: readonly Runner[] = ['vitest', 'playwright'];
+
+const PACKAGE: Record<Runner, string> = { vitest: 'vitest', playwright: '@playwright/test' };
 
 function hasDependency(pkg: Record<string, unknown>, name: string): boolean {
   for (const field of ['dependencies', 'devDependencies']) {
@@ -26,5 +29,5 @@ export async function detectRunner(cwd: string, sha: string, options: GitOptions
     return undefined;
   }
   if (typeof pkg !== 'object' || pkg === null || Array.isArray(pkg)) return undefined;
-  return SUPPORTED_RUNNERS.find((runner) => hasDependency(pkg as Record<string, unknown>, runner));
+  return SUPPORTED_RUNNERS.find((runner) => hasDependency(pkg as Record<string, unknown>, PACKAGE[runner]));
 }

@@ -4,6 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import { RedgateError } from '../errors.js';
 import { run } from '../exec.js';
 import { describe, git, type GitOptions } from '../git/git.js';
+import { childEnv } from './env.js';
 
 const PREFIX = 'redgate-wt-';
 const ORPHAN_PATTERN = /^redgate-wt-(\d+)-/;
@@ -132,15 +133,6 @@ export async function detectPackageManager(dir: string): Promise<PackageManager 
     if (await exists(join(dir, pm.lockfile))) return { ...pm, args: [...pm.args] };
   }
   return undefined;
-}
-
-/** Child-process env without the parent's vitest worker variables. */
-export function childEnv(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = {};
-  for (const [key, value] of Object.entries(process.env)) {
-    if (!key.startsWith('VITEST') && !key.startsWith('TINYPOOL')) env[key] = value;
-  }
-  return env;
 }
 
 export interface ProvisionOptions extends GitOptions {

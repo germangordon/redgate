@@ -33,7 +33,9 @@ export function toText(report: Report): string {
   if (rbg.status === 'skipped') {
     lines.push(`red-before-green: skipped (${rbg.reason})`);
   } else {
-    lines.push(`red-before-green: ran ${plural(rbg.tests.length, 'test')}`);
+    const excluded = rbg.excluded?.length ?? 0;
+    const note = excluded > 0 ? ` (${excluded} excluded by "redgate.run" in package.json)` : '';
+    lines.push(`red-before-green: ran ${plural(rbg.tests.length, 'test')}${note}`);
     for (const t of rbg.tests) {
       lines.push(`  ${t.file}  ${t.test.join(' > ')}  base: ${t.base}  head: ${t.head}`);
     }

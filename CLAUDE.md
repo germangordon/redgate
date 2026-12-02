@@ -76,4 +76,10 @@ test/                    mirrors src/; test/helpers/ has the real-git repo build
   so orphan cleanup can find them.
 - Validate regression tests by mutation: break the code on purpose, check the test goes red,
   restore with `git checkout -- <file>`.
+- Playwright Test JSON: a file that fails to load aborts the WHOLE run (no suites, only
+  `errors[]` with `location.file`), hence one invocation per file. Spec `file` is relative to
+  `config.rootDir` (the config's testDir), and CLI file args are regexes (escape them).
+- Test processes get `testEnv()` (no API keys/tokens/secrets); installs get `childEnv()`.
+- Tests that sweep dead-pid temp dirs race with other test files running redgate in parallel:
+  assert outcomes (dir gone), not which call removed it.
 

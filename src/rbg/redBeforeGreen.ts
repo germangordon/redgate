@@ -3,9 +3,12 @@ import { dirname, join } from 'node:path';
 import type { ChangedTest } from '../audit/assertions.js';
 import { showBlob, type GitOptions } from '../git/git.js';
 import type { DiffScope } from '../git/scope.js';
-import type { Finding, RbgTestResult, RedBeforeGreen, TestOutcome } from '../report/types.js';
+import type { ExcludedTest, Finding, RbgTestResult, RedBeforeGreen, TestOutcome } from '../report/types.js';
+import { isIncluded, readRunConfig } from './config.js';
+import { runPlaywright } from './playwright.js';
+import type { TestRun } from './results.js';
 import { detectRunner, SUPPORTED_RUNNERS } from './runner.js';
-import { runVitest, type VitestRun } from './vitest.js';
+import { runVitest } from './vitest.js';
 import { provisionDependencies, pruneOrphanWorktrees, withWorktrees } from './worktree.js';
 
 export interface RedBeforeGreenOptions extends GitOptions {
@@ -20,7 +23,7 @@ export interface RedBeforeGreenResult {
   redBeforeGreen: RedBeforeGreen;
 }
 
-function outcomeOf(run: VitestRun, file: string, name: readonly string[]): TestOutcome {
+function outcomeOf(run: TestRun, file: string, name: readonly string[]): TestOutcome {
   const result = run.get(file);
   if (!result) return 'missing';
   const key = name.join('\0');
@@ -81,8 +84,27 @@ export async function runRedBeforeGreen(options: RedBeforeGreenOptions): Promise
       redBeforeGreen: { status: 'skipped', reason, tests: [] },
     };
   }
+  const runConfig = await readRunConfig(scope.cwd, scope.headSha, gitOptions);
+  const selected = changedTests.filter((t) => isIncluded(runConfig, t.file));
+  const excluded: ExcludedTest[] = changedTests
+    .filter((t) => !isIncluded(runConfig, t.file))
+    .map((t) => ({ file: t.file, test: t.test.name }));
+  const withExcluded = <T extends RedBeforeGreen>(rbg: T): T => (excluded.length > 0 ? { ...rbg, excluded } : rbg);
+
+  if (selected.length === 0) {
+    return {
+      findings: [],
+      redBeforeGreen: withExcluded({
+        status: 'skipped',
+        reason: `all ${changedTests.length} new or modified tests are excluded by "redgate.run" in package.json`,
+        tests: [],
+      }),
+    };
+  }
+
+  const runTests = runner === 'vitest' ? runVitest : runPlaywright;
   await pruneOrphanWorktrees(scope.cwd);
-  const files = [...new Set(changedTests.map((t) => t.file))].sort();
+  const files = [...new Set(selected.map((t) => t.file))].sort();
 
   const [baseRun, headRun] = await withWorktrees(
     scope.cwd,
@@ -99,8 +121,8 @@ export async function runRedBeforeGreen(options: RedBeforeGreenOptions): Promise
         });
       }
       const run = { files, signal: options.signal, timeoutMs: options.vitestTimeoutMs };
-      const base = await runVitest({ ...run, cwd: baseWt.path });
-      const head = await runVitest({ ...run, cwd: headWt.path });
+      const base = await runTests({ ...run, cwd: baseWt.path });
+      const head = await runTests({ ...run, cwd: headWt.path });
       return [base, head] as const;
     },
     gitOptions,
@@ -108,7 +130,7 @@ export async function runRedBeforeGreen(options: RedBeforeGreenOptions): Promise
 
   const tests: RbgTestResult[] = [];
   const findings: Finding[] = [];
-  for (const { file, test } of changedTests) {
+  for (const { file, test } of selected) {
     const base = outcomeOf(baseRun, file, test.name);
     const head = outcomeOf(headRun, file, test.name);
     tests.push({ file, test: test.name, base, head });
@@ -139,5 +161,5 @@ export async function runRedBeforeGreen(options: RedBeforeGreenOptions): Promise
     }
   }
 
-  return { findings, redBeforeGreen: { status: 'ran', tests } };
+  return { findings, redBeforeGreen: withExcluded({ status: 'ran', tests }) };
 }
