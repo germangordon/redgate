@@ -254,4 +254,9 @@ otherwise it is an annotation (`test.skip(cond, 'reason')`).
   `test.fail`, `test.skip()` / `test.fixme()` called inside a test body.
 - [x] **M12 Playwright Red-Before-Green** — `playwright test --reporter=json`, plus a way to limit
   which tests RBG executes (tests that call paid APIs must not run twice per PR).
-- [ ] **M13 GitHub** — run redgate automatically on every PR.
+- [x] **M13 GitHub** — composite Action (`action.yml`, `uses: germangordon/redgate@v1`): checks
+  Node >= 22, builds redgate in the action path, runs `check` with the PR's base/head SHAs (inputs
+  passed through env vars, never interpolated into the script), prints the report to the log and
+  the job summary, exits with redgate's code. The repo was made public (user decision,
+  2026-12-02) so public repos can use it without tokens; MIT license; tags `v1.0.0` and `v1`.
+  First consumer: germangordon/playwright-ai-matchers PR #1.
