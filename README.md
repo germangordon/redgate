@@ -48,6 +48,35 @@ red-before-green: ran 2 tests
 FAIL: 3 errors, 0 warnings
 ```
 
+## GitHub Action
+
+Run redgate on every pull request:
+
+```yaml
+# .github/workflows/redgate.yml
+name: redgate
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  redgate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # redgate needs the base and head commits
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22        # redgate needs Node.js >= 22
+          cache: npm
+      - run: npm ci               # Red-Before-Green reuses these node_modules
+      - uses: germangordon/redgate@v1
+```
+
+The report is printed in the job log and in the job summary; the step fails when redgate finds
+violations (exit 1) or cannot run (exit 2). Inputs: `base`, `head` (default to the pull request's
+SHAs) and `working-directory`. No secrets are needed, and tests never receive credentials.
+
 ## Configuration (optional)
 
 In the audited project's `package.json` (read from the head commit):

@@ -1,0 +1,65 @@
+name: redgate
+description: Audit the integrity of the tests in a pull request (weakened assertions, skipped tests, tests that prove nothing).
+author: German Gordon
+branding:
+  icon: shield
+  color: red
+
+inputs:
+  base:
+    description: Base ref or SHA of the pull request.
+    required: false
+    default: ${{ github.event.pull_request.base.sha }}
+  head:
+    description: Head ref or SHA of the pull request.
+    required: false
+    default: ${{ github.event.pull_request.head.sha }}
+  working-directory:
+    description: Directory inside the repository where redgate runs.
+    required: false
+    default: .
+
+runs:
+  using: composite
+  steps:
+    - name: Check Node.js version
+      shell: bash
+      run: |
+        major="$(node -p 'process.versions.node.split(".")[0]')"
+        if [ "$major" -lt 22 ]; then
+          echo "::error::redgate needs Node.js >= 22 (found $(node --version)). Add actions/setup-node with node-version: 22 before this step."
+          exit 2
+        fi
+
+    - name: Build redgate
+      shell: bash
+      working-directory: ${{ github.action_path }}
+      run: |
+        npm ci --no-audit --no-fund --ignore-scripts
+        npm run build
+
+    - name: Run redgate
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        REDGATE_BASE: ${{ inputs.base }}
+        REDGATE_HEAD: ${{ inputs.head }}
+        REDGATE_CLI: ${{ github.action_path }}/dist/cli.js
+      run: |
+        if [ -z "$REDGATE_BASE" ] || [ -z "$REDGATE_HEAD" ]; then
+          echo "::error::base and head are required outside pull_request events."
+          exit 2
+        fi
+        set +e
+        node "$REDGATE_CLI" check --base "$REDGATE_BASE" --head "$REDGATE_HEAD" > redgate-report.txt
+        code=$?
+        set -e
+        cat redgate-report.txt
+        {
+          echo '## redgate'
+          echo '```text'
+          cat redgate-report.txt
+          echo '```'
+        } >> "$GITHUB_STEP_SUMMARY"
+        rm -f redgate-report.txt
+        exit "$code"
