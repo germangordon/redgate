@@ -76,7 +76,7 @@ test('timeout', () => { expect(b).toBe(2); }, 5000);
     expect(tests.map((t) => t.assertions.length)).toEqual([1, 1]);
   });
 
-  it('uses the source text as name for non-literal titles and ignores each/extend', () => {
+  it('resolves Identifier.name titles like vitest does and ignores each/extend', () => {
     const source = `
 describe(Foo.name, () => { it('works', () => {}); });
 test.each([[1], [2]])('case %s', (n) => { expect(n).toBeDefined(); });
@@ -84,7 +84,7 @@ const myTest = test.extend({});
 myTest('custom', () => {});
 `;
     const tests = extractTests(source, 'x.test.ts');
-    expect(names(tests)).toEqual(['Foo.name > works']);
+    expect(names(tests)).toEqual(['Foo > works']);
   });
 
   it('does not treat unrelated calls named like methods as tests', () => {
