@@ -56,5 +56,10 @@ test/                    mirrors src/; test/helpers/ has the real-git repo build
 ## Learned gotchas
 - macOS `os.tmpdir()` is a symlink (`/var` -> `/private/var`); always `fs.realpath` temp dirs
   before comparing with paths reported by git or vitest.
-- When running vitest inside vitest, strip `VITEST*` env vars from the child env, otherwise
-  the child thinks it is a worker.
+- Vitest's JSON reporter (`--reporter=json --outputFile=<f>`) reports absolute *realpaths*
+  in `testResults[].name`; per-test `ancestorTitles` + `title` + `status`
+  (`passed`/`failed`/`skipped`/`pending`/`todo`). A file that fails to import has
+  `status: failed`, a `message` and no `assertionResults`. Nested vitest works even with the
+  parent's `VITEST*` env vars; redgate strips them anyway for isolation.
+- Worktrees live in `os.tmpdir()/redgate-wt-<pid>-XXXX`; orphan cleanup only removes those
+  whose pid is no longer alive, so concurrent runs never delete each other's worktrees.
